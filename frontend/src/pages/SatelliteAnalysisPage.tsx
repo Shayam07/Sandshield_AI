@@ -1,0 +1,767 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  FileDown,
+  Play,
+  Satellite,
+  Sliders,
+  Upload,
+  Globe2,
+  KeyRound,
+} from 'lucide-react';
+import { api, mediaUrl } from '../api/client';
+import { PermissionBadge, RiskBadge } from '../components/Badges';
+import type {
+  CompareAnalysisResponse,
+  DetectionRecord,
+  RiverStretch,
+  SatelliteObservation,
+  SentinelStatus,
+} from '../types';
+
+interface SatelliteAnalysisPageProps {
+  onOpenDetectionReport: (det: DetectionRecord) => void;
+}
+
+export const SatelliteAnalysisPage: React.FC<SatelliteAnalysisPageProps> = ({ onOpenDetectionReport }) => {
+  const [mode, setMode] = useState<'demo' | 'upload' | 'live'>('demo');
+  const [sentinelStatus, setSentinelStatus] = useState<SentinelStatus | null>(null);
+  const [liveBeforeFrom, setLiveBeforeFrom] = useState('2026-01-01');
+  const [liveBeforeTo, setLiveBeforeTo] = useState('2026-01-31');
+  const [liveAfterFrom, setLiveAfterFrom] = useState('2026-03-01');
+  const [liveAfterTo, setLiveAfterTo] = useState('2026-03-31');
+  const [liveSizeKm, setLiveSizeKm] = useState('6');
+  const [liveMaxCloud, setLiveMaxCloud] = useState('40');
+  const [fetching, setFetching] = useState(false);
+  const [fetchNote, setFetchNote] = useState<string | null>(null);
+  const [stretches, setStretches] = useState<RiverStretch[]>([]);
+  const [observations, setObservations] = useState<SatelliteObservation[]>([]);
+  const [selectedStretchId, setSelectedStretchId] = useState<number | ''>('');
+  const [beforeObsId, setBeforeObsId] = useState<number | ''>('');
+  const [afterObsId, setAfterObsId] = useState<number | ''>('');
+
+  const [beforeFile, setBeforeFile] = useState<File | null>(null);
+  const [afterFile, setAfterFile] = useState<File | null>(null);
+  const [beforePreview, setBeforePreview] = useState<string>('');
+  const [afterPreview, setAfterPreview] = useState<string>('');
+
+  const [locationName, setLocationName] = useState('Custom River Verification Site');
+  const [riverName, setRiverName] = useState('Son River');
+  const [latitude, setLatitude] = useState('25.579');
+  const [longitude, setLongitude] = useState('84.795');
+  const [gsdMeters, setGsdMeters] = useState('10');
+  const [sensitivity, setSensitivity] = useState('0.55');
+  const [saveToDb, setSaveToDb] = useState(true);
+
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<CompareAnalysisResponse | null>(null);
+
+  useEffect(() => {
+    api.getSentinelStatus().then(setSentinelStatus).catch(() => setSentinelStatus(null));
+    Promise.all([api.getRivers(), api.getObservations()]).then(([rv, obs]) => {
+      setStretches(rv);
+      setObservations(obs);
+      if (rv.length > 0) {
+        setSelectedStretchId(rv[0].id);
+        const stretchObs = obs.filter((o) => o.river_stretch_id === rv[0].id);
+        if (stretchObs.length >= 2) {
+          setBeforeObsId(stretchObs[0].id);
+          setAfterObsId(stretchObs[1].id);
+        }
+      }
+    });
+  }, []);
+
+  const stretchObservations = observations.filter((o) => o.river_stretch_id === selectedStretchId);
+
+  const handleSelectStretch = (id: number) => {
+    setSelectedStretchId(id);
+    const stretch = stretches.find((s) => s.id === id);
+    if (stretch) {
+      setRiverName(stretch.river_name);
+      setLatitude(String(stretch.center_lat));
+      setLongitude(String(stretch.center_lng));
+    }
+    const list = observations.filter((o) => o.river_stretch_id === id);
+    if (list.length >= 2) {
+      setBeforeObsId(list[0].id);
+      setAfterObsId(list[1].id);
+    }
+  };
+
+  const handleFetchSentinelPair = async () => {
+    setError(null);
+    setFetchNote(null);
+    if (!selectedStretchId) {
+      setError('Select a river stretch before fetching Sentinel-2 observations.');
+      return;
+    }
+    setFetching(true);
+    try {
+      const res = await api.acquireSentinelPair({
+        river_stretch_id: Number(selectedStretchId),
+        before_from: liveBeforeFrom,
+        before_to: liveBeforeTo,
+        after_from: liveAfterFrom,
+        after_to: liveAfterTo,
+        size_km: Number(liveSizeKm),
+        max_cloud_pct: Number(liveMaxCloud),
+      });
+      const refreshed = await api.getObservations();
+      setObservations(refreshed);
+      const [t1, t2] = res.observations;
+      setBeforeObsId(t1.id);
+      setAfterObsId(t2.id);
+      setFetchNote(
+        `Fetched Sentinel-2 scenes for ${t1.acquisition_date} (${t1.cloud_cover_pct}% cloud) and ` +
+          `${t2.acquisition_date} (${t2.cloud_cover_pct}% cloud). Run the change analysis next.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sentinel-2 acquisition failed.');
+    } finally {
+      setFetching(false);
+    }
+  };
+
+  const handleFileChange = (kind: 'before' | 'after', file: File | null) => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    if (kind === 'before') {
+      setBeforeFile(file);
+      setBeforePreview(url);
+    } else {
+      setAfterFile(file);
+      setAfterPreview(url);
+    }
+  };
+
+  const selectedBeforeObs = observations.find((o) => o.id === beforeObsId);
+  const selectedAfterObs = observations.find((o) => o.id === afterObsId);
+
+  const handleRunAnalysis = async () => {
+    setError(null);
+    setRunning(true);
+    try {
+      const fd = new FormData();
+      if (mode === 'upload') {
+        if (!beforeFile || !afterFile) {
+          throw new Error('Please upload both an earlier (Before) and a recent (After) satellite image.');
+        }
+        fd.append('before_image', beforeFile);
+        fd.append('after_image', afterFile);
+        fd.append('location_name', locationName);
+        fd.append('river_name', riverName);
+        fd.append('latitude', latitude);
+        fd.append('longitude', longitude);
+      } else {
+        if (!beforeObsId || !afterObsId) {
+          throw new Error('Please select both earlier and recent observations.');
+        }
+        fd.append('before_obs_id', String(beforeObsId));
+        fd.append('after_obs_id', String(afterObsId));
+        if (selectedStretchId) {
+          fd.append('river_stretch_id', String(selectedStretchId));
+        }
+        const st = stretches.find((s) => s.id === selectedStretchId);
+        if (st) {
+          fd.append('latitude', String(st.center_lat));
+          fd.append('longitude', String(st.center_lng));
+        }
+      }
+      fd.append('gsd_meters', gsdMeters);
+      fd.append('sensitivity', sensitivity);
+      fd.append('save_as_detection', String(saveToDb));
+
+      const res = await api.compareAnalysis(fd);
+      setResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Change analysis failed.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const downloadJsonSummary = () => {
+    if (!result) return;
+    const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sandshield_analysis_${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Mode Selector + Pipeline Notice */}
+      <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setMode('demo')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+              mode === 'demo'
+                ? 'bg-cyan-500 text-slate-950'
+                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            <Satellite className="w-4 h-4" /> Preloaded Demo Observations
+          </button>
+          <button
+            onClick={() => setMode('live')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+              mode === 'live'
+                ? 'bg-cyan-500 text-slate-950'
+                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            <Globe2 className="w-4 h-4" /> Live Sentinel-2
+          </button>
+          <button
+            onClick={() => setMode('upload')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+              mode === 'upload'
+                ? 'bg-cyan-500 text-slate-950'
+                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            <Upload className="w-4 h-4" /> Upload Custom Satellite Pair
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3 text-xs text-slate-400">
+          <span>
+            Active Engine: <span className="text-cyan-300 font-medium">Baseline OpenCV Multi-Temporal Differencing</span>
+          </span>
+          <span
+            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+            title={sentinelStatus?.provider}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            {sentinelStatus?.configured
+              ? 'Copernicus keys connected'
+              : 'Live Sentinel-2 active — no key needed'}
+          </span>
+        </div>
+      </div>
+
+      {/* Input Configuration Card */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <div className="xl:col-span-2 rounded-xl bg-[#0b1526] border border-slate-800 p-5 space-y-4">
+          {mode === 'demo' ? (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-400 mb-1">River Stretch (DEMO)</label>
+                  <select
+                    value={selectedStretchId}
+                    onChange={(e) => handleSelectStretch(Number(e.target.value))}
+                    className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100"
+                  >
+                    {stretches.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.river_name} — {s.district}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-400 mb-1">Earlier Observation (T1)</label>
+                  <select
+                    value={beforeObsId}
+                    onChange={(e) => setBeforeObsId(Number(e.target.value))}
+                    className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100"
+                  >
+                    {stretchObservations.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.acquisition_date} ({o.obs_code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-400 mb-1">Recent Observation (T2)</label>
+                  <select
+                    value={afterObsId}
+                    onChange={(e) => setAfterObsId(Number(e.target.value))}
+                    className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100"
+                  >
+                    {stretchObservations.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.acquisition_date} ({o.obs_code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-lg overflow-hidden border border-slate-800 bg-[#060d18]">
+                  <div className="px-3 py-2 text-xs font-medium text-slate-300 border-b border-slate-800 flex justify-between">
+                    <span>Earlier Image (T1)</span>
+                    <span className="font-mono text-cyan-400">{selectedBeforeObs?.acquisition_date}</span>
+                  </div>
+                  {selectedBeforeObs ? (
+                    <img
+                      src={mediaUrl(selectedBeforeObs.image_url)}
+                      alt="Before satellite scene"
+                      className="w-full h-52 object-cover"
+                    />
+                  ) : (
+                    <div className="h-52 flex items-center justify-center text-xs text-slate-500">No selection</div>
+                  )}
+                </div>
+
+                <div className="rounded-lg overflow-hidden border border-slate-800 bg-[#060d18]">
+                  <div className="px-3 py-2 text-xs font-medium text-slate-300 border-b border-slate-800 flex justify-between">
+                    <span>Recent Image (T2)</span>
+                    <span className="font-mono text-cyan-400">{selectedAfterObs?.acquisition_date}</span>
+                  </div>
+                  {selectedAfterObs ? (
+                    <img
+                      src={mediaUrl(selectedAfterObs.image_url)}
+                      alt="After satellite scene"
+                      className="w-full h-52 object-cover"
+                    />
+                  ) : (
+                    <div className="h-52 flex items-center justify-center text-xs text-slate-500">No selection</div>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : mode === 'live' ? (
+            <>
+              <div className="rounded-lg bg-[#060d18] border border-slate-800 p-3 text-[11px] text-slate-400">
+                {sentinelStatus?.configured ? (
+                  <span>
+                    Connected to <span className="text-emerald-300">{sentinelStatus.provider}</span>. The backend
+                    downloads a real true-colour scene for each date window and stores both as observations.
+                  </span>
+                ) : (
+                  <span>
+                    Live mode uses the open <span className="text-emerald-300">Copernicus Sentinel-2 L2A</span> data
+                    on AWS. No API key is needed. The backend reads the real scene bands for each date window and
+                    stores both images as observations. An optional Copernicus Data Space key lets the provider
+                    render the image on its own server.{' '}
+                    {sentinelStatus?.setup_url && (
+                      <a
+                        href={sentinelStatus.setup_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-cyan-300 underline"
+                      >
+                        Get an optional key
+                      </a>
+                    )}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-400 mb-1">River Stretch</label>
+                  <select
+                    value={selectedStretchId}
+                    onChange={(e) => handleSelectStretch(Number(e.target.value))}
+                    className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100"
+                  >
+                    {stretches.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.river_name} — {s.district}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Scene width (km)</label>
+                    <input
+                      value={liveSizeKm}
+                      onChange={(e) => setLiveSizeKm(e.target.value)}
+                      className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs font-mono text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Max cloud (%)</label>
+                    <input
+                      value={liveMaxCloud}
+                      onChange={(e) => setLiveMaxCloud(e.target.value)}
+                      className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs font-mono text-slate-100"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  { title: 'Earlier window (T1)', from: liveBeforeFrom, to: liveBeforeTo, setFrom: setLiveBeforeFrom, setTo: setLiveBeforeTo },
+                  { title: 'Recent window (T2)', from: liveAfterFrom, to: liveAfterTo, setFrom: setLiveAfterFrom, setTo: setLiveAfterTo },
+                ].map((w) => (
+                  <div key={w.title} className="p-3 rounded-lg bg-[#060d18] border border-slate-800 space-y-2">
+                    <div className="text-xs font-medium text-slate-200">{w.title}</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="date"
+                        value={w.from}
+                        onChange={(e) => w.setFrom(e.target.value)}
+                        className="w-full rounded-lg bg-[#0b1526] border border-slate-700 px-2 py-1.5 text-xs text-slate-100"
+                      />
+                      <input
+                        type="date"
+                        value={w.to}
+                        onChange={(e) => w.setTo(e.target.value)}
+                        className="w-full rounded-lg bg-[#0b1526] border border-slate-700 px-2 py-1.5 text-xs text-slate-100"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                onClick={handleFetchSentinelPair}
+                disabled={fetching || !sentinelStatus?.configured}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold transition-colors disabled:opacity-40"
+              >
+                <Globe2 className="w-4 h-4" />
+                {fetching ? 'Downloading Sentinel-2 scenes...' : 'Fetch Sentinel-2 Pair'}
+              </button>
+
+              {fetchNote && (
+                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200">
+                  {fetchNote}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {[
+                  { label: 'Earlier observation', obs: selectedBeforeObs },
+                  { label: 'Recent observation', obs: selectedAfterObs },
+                ].map((p) => (
+                  <div key={p.label} className="rounded-lg overflow-hidden border border-slate-800 bg-[#060d18]">
+                    <div className="px-3 py-2 text-xs font-medium text-slate-300 border-b border-slate-800 flex justify-between">
+                      <span>{p.label}</span>
+                      <span className="font-mono text-cyan-400">{p.obs?.acquisition_date || 'none'}</span>
+                    </div>
+                    {p.obs ? (
+                      <img src={mediaUrl(p.obs.image_url)} alt={p.label} className="w-full h-52 object-cover" />
+                    ) : (
+                      <div className="h-52 flex items-center justify-center text-xs text-slate-500">
+                        Fetch a Sentinel-2 pair to fill this panel
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-3.5 rounded-lg bg-[#060d18] border border-dashed border-slate-700 space-y-2.5">
+                  <div className="text-xs font-medium text-slate-200">1. Earlier Satellite Image (PNG/JPG/TIFF)</div>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/tiff"
+                    onChange={(e) => handleFileChange('before', e.target.files?.[0] || null)}
+                    className="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-cyan-300 hover:file:bg-slate-700"
+                  />
+                  {beforePreview && (
+                    <img src={beforePreview} alt="Uploaded before preview" className="w-full h-44 object-cover rounded" />
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-lg bg-[#060d18] border border-dashed border-slate-700 space-y-2.5">
+                  <div className="text-xs font-medium text-slate-200">2. Recent Satellite Image (PNG/JPG/TIFF)</div>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/tiff"
+                    onChange={(e) => handleFileChange('after', e.target.files?.[0] || null)}
+                    className="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-cyan-300 hover:file:bg-slate-700"
+                  />
+                  {afterPreview && (
+                    <img src={afterPreview} alt="Uploaded after preview" className="w-full h-44 object-cover rounded" />
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] text-slate-400 mb-1">Site Name</label>
+                  <input
+                    value={locationName}
+                    onChange={(e) => setLocationName(e.target.value)}
+                    className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Latitude</label>
+                  <input
+                    value={latitude}
+                    onChange={(e) => setLatitude(e.target.value)}
+                    className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs font-mono text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Longitude</label>
+                  <input
+                    value={longitude}
+                    onChange={(e) => setLongitude(e.target.value)}
+                    className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs font-mono text-slate-100"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Parameters & Run Card */}
+        <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+              <Sliders className="w-4 h-4 text-cyan-400" /> Pipeline Parameters
+            </div>
+
+            <div>
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-400">Detection Sensitivity</span>
+                <span className="font-mono text-cyan-300">{Number(sensitivity).toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min="0.20"
+                max="0.85"
+                step="0.05"
+                value={sensitivity}
+                onChange={(e) => setSensitivity(e.target.value)}
+                className="w-full accent-cyan-400"
+              />
+              <div className="flex justify-between text-[10px] text-slate-500">
+                <span>Conservative (fewer false alarms)</span>
+                <span>High sensitivity</span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Pixel Ground Resolution (GSD meters)</label>
+              <input
+                type="number"
+                min="1"
+                max="50"
+                value={gsdMeters}
+                onChange={(e) => setGsdMeters(e.target.value)}
+                className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs font-mono text-slate-100"
+              />
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={saveToDb}
+                onChange={(e) => setSaveToDb(e.target.checked)}
+                className="rounded border-slate-600 bg-slate-900 text-cyan-500"
+              />
+              Persist result as a Detection Report in database
+            </label>
+
+            <div className="p-3 rounded-lg bg-[#060d18] border border-slate-800 text-[11px] text-slate-400 space-y-1">
+              <div className="font-semibold text-slate-300">Pipeline Stages Executed:</div>
+              <div>1. Format, dimension & corruption checks</div>
+              <div>2. Phase-correlation registration & warp alignment</div>
+              <div>3. Cloud/glint screening & illumination normalization</div>
+              <div>4. LAB delta + bare-sand index + contour clustering</div>
+              <div>5. GeoJSON permission check & weighted risk scoring</div>
+            </div>
+          </div>
+
+          <button
+            disabled={running}
+            onClick={handleRunAnalysis}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-semibold transition-colors disabled:opacity-50"
+          >
+            <Play className="w-4 h-4" />
+            {running ? 'Running Change Detection...' : 'Run Change Analysis'}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-xl bg-rose-500/10 border border-rose-500/35 p-4 flex items-center gap-3 text-sm text-rose-200">
+          <AlertCircle className="w-5 h-5 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Results View */}
+      {result && (
+        <div className="space-y-6">
+          {/* Validation & Summary Banner */}
+          <div className="rounded-xl bg-[#0b1526] border border-cyan-500/30 p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400 mb-1">
+                  <CheckCircle2 className="w-4 h-4" /> Analysis Complete ({result.is_baseline_model ? 'Baseline CV Engine' : 'Model'})
+                </div>
+                <h2 className="text-base font-semibold text-slate-100">{result.methodology}</h2>
+                <p className="text-xs text-slate-300 mt-1">{result.summary}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <RiskBadge
+                  category={result.risk_assessment.risk_category}
+                  score={result.risk_assessment.risk_score}
+                />
+                <button
+                  onClick={downloadJsonSummary}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" /> JSON Result
+                </button>
+                {result.saved_detection && (
+                  <>
+                    <button
+                      onClick={() => onOpenDetectionReport(result.saved_detection!)}
+                      className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-semibold"
+                    >
+                      Open Report {result.saved_detection.detection_code}
+                    </button>
+                    <a
+                      href={api.evidencePdfUrl(result.saved_detection.id)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 inline-flex items-center gap-1.5"
+                    >
+                      <FileDown className="w-3.5 h-3.5" /> PDF
+                    </a>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Key Metrics Row */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+              <div className="p-3 rounded-lg bg-[#060d18] border border-slate-800">
+                <div className="text-slate-400">Flagged Area</div>
+                <div className="font-mono text-base font-bold text-slate-100 mt-0.5">
+                  {(result.metrics.estimated_area_m2 / 10000).toFixed(2)} ha
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-[#060d18] border border-slate-800">
+                <div className="text-slate-400">Scene Changed</div>
+                <div className="font-mono text-base font-bold text-cyan-300 mt-0.5">
+                  {result.metrics.change_ratio_pct.toFixed(2)}%
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-[#060d18] border border-slate-800">
+                <div className="text-slate-400">Sand Index Shift</div>
+                <div className="font-mono text-base font-bold text-amber-300 mt-0.5">
+                  {result.metrics.exposed_sand_delta_pct >= 0 ? '+' : ''}
+                  {result.metrics.exposed_sand_delta_pct.toFixed(2)}%
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-[#060d18] border border-slate-800">
+                <div className="text-slate-400">Alignment Shift</div>
+                <div className="font-mono text-base font-bold text-slate-100 mt-0.5">
+                  ({result.validation.alignment_shift_px[0]}, {result.validation.alignment_shift_px[1]}) px
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-[#060d18] border border-slate-800">
+                <div className="text-slate-400">SNR Confidence</div>
+                <div className="font-mono text-base font-bold text-teal-300 mt-0.5">
+                  {result.metrics.statistical_confidence.toFixed(1)} / 100
+                </div>
+              </div>
+            </div>
+
+            {result.validation.warnings.length > 0 && (
+              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 space-y-1">
+                {result.validation.warnings.map((w, i) => (
+                  <div key={i}>• {w}</div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 4-Panel Imagery Inspection */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            {[
+              { title: 'Earlier Observation (Before)', url: result.images.before_url },
+              { title: 'Aligned Recent Observation (After)', url: result.images.after_url },
+              { title: 'Highlighted Suspicious Regions', url: result.images.overlay_url },
+              { title: 'Multi-Cue Difference Heatmap', url: result.images.heatmap_url },
+            ].map((panel) => (
+              <div key={panel.title} className="rounded-xl overflow-hidden bg-[#0b1526] border border-slate-800">
+                <div className="px-3 py-2 text-xs font-medium text-slate-200 border-b border-slate-800">
+                  {panel.title}
+                </div>
+                <img src={mediaUrl(panel.url)} alt={panel.title} className="w-full h-56 object-cover bg-[#060d18]" />
+              </div>
+            ))}
+          </div>
+
+          {/* Regions + Risk + Permission */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-100">Detected Change Regions ({result.regions.length})</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400">
+                      <th className="py-2 pr-2">Region</th>
+                      <th className="py-2 pr-2">Est. Area</th>
+                      <th className="py-2 pr-2">Sand Δ</th>
+                      <th className="py-2">Heuristic Cue</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {result.regions.map((r) => (
+                      <tr key={r.region_id}>
+                        <td className="py-2 pr-2 font-mono text-cyan-300">{r.region_id}</td>
+                        <td className="py-2 pr-2 font-mono">{(r.area_m2 / 10000).toFixed(2)} ha</td>
+                        <td className="py-2 pr-2 font-mono">{r.sand_index_delta.toFixed(3)}</td>
+                        <td className="py-2 text-slate-300">{r.label_hint}</td>
+                      </tr>
+                    ))}
+                    {result.regions.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="py-4 text-center text-slate-400">
+                          No contiguous regions exceeded threshold.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-slate-100">Risk & Permission Explanation</h3>
+                <PermissionBadge status={result.permission_verification.status} />
+              </div>
+              <p className="text-xs text-slate-300">{result.permission_verification.overlap_assessment}</p>
+              <div className="space-y-2 pt-2">
+                {result.risk_assessment.factors.map((f) => (
+                  <div key={f.key} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-slate-300">{f.label}</span>
+                      <span className="font-mono text-cyan-300">
+                        {f.score.toFixed(1)} / {f.max_score.toFixed(1)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full bg-cyan-400 rounded-full"
+                        style={{ width: `${Math.min(100, (f.score / Math.max(1, f.max_score)) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

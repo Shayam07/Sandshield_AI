@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: sandshield-ai-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "true"
+      - key: MAX_UPLOAD_MB
+        value: "15"
+      - key: CORS_ORIGINS
+        value: https://sandshield-ai.vercel.app,http://localhost:5173
+      # Live Sentinel-2 access (optional). Add the values in the Render dashboard.
+      - key: SENTINEL_CLIENT_ID
+        sync: false
+      - key: SENTINEL_CLIENT_SECRET
+        sync: false

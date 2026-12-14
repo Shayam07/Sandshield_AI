@@ -1,0 +1,156 @@
+import type {
+  CompareAnalysisResponse,
+  DetectionRecord,
+  EnvironmentalMetric,
+  MiningZone,
+  MiningZoneCheckResponse,
+  OverviewData,
+  RiskAssessment,
+  RiskWeights,
+  RiverStretch,
+  SatelliteObservation,
+  SentinelAcquireResponse,
+  SentinelStatus,
+} from '../types';
+
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+export function mediaUrl(path: string): string {
+  if (!path) return '';
+  if (path.startsWith('http://') || path.startsWith('https://')) return path;
+  return `${API_BASE}${path}`;
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${url}`, init);
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.detail) detail = errBody.detail;
+    } catch {
+      // ignore non-json error body
+    }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  health: () => requestJson<{ status: string; service: string; version: string; demo_mode: boolean }>('/health'),
+
+  getOverview: (params?: {
+    river?: string;
+    district?: string;
+    risk_category?: string;
+    date_from?: string;
+    date_to?: string;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params?.river) sp.set('river', params.river);
+    if (params?.district) sp.set('district', params.district);
+    if (params?.risk_category) sp.set('risk_category', params.risk_category);
+    if (params?.date_from) sp.set('date_from', params.date_from);
+    if (params?.date_to) sp.set('date_to', params.date_to);
+    const qs = sp.toString();
+    return requestJson<OverviewData>(`/api/overview${qs ? `?${qs}` : ''}`);
+  },
+
+  getRivers: () => requestJson<RiverStretch[]>('/api/rivers'),
+
+  getObservations: (riverStretchId?: number) => {
+    const qs = riverStretchId ? `?river_stretch_id=${riverStretchId}` : '';
+    return requestJson<SatelliteObservation[]>(`/api/observations${qs}`);
+  },
+
+  getDetections: (params?: {
+    river?: string;
+    risk_category?: string;
+    status?: string;
+    date_from?: string;
+    date_to?: string;
+    search?: string;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params?.river) sp.set('river', params.river);
+    if (params?.risk_category) sp.set('risk_category', params.risk_category);
+    if (params?.status) sp.set('status', params.status);
+    if (params?.date_from) sp.set('date_from', params.date_from);
+    if (params?.date_to) sp.set('date_to', params.date_to);
+    if (params?.search) sp.set('search', params.search);
+    const qs = sp.toString();
+    return requestJson<DetectionRecord[]>(`/api/detections${qs ? `?${qs}` : ''}`);
+  },
+
+  getDetection: (id: number) => requestJson<DetectionRecord>(`/api/detections/${id}`),
+
+  updateDetectionStatus: (
+    id: number,
+    payload: { inspection_status: string; reviewer_role: string; notes: string }
+  ) =>
+    requestJson<DetectionRecord>(`/api/detections/${id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  recalculateRisk: (id: number, weights: RiskWeights) =>
+    requestJson<RiskAssessment>(`/api/detections/${id}/recalculate-risk`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(weights),
+    }),
+
+  compareAnalysis: (formData: FormData) =>
+    requestJson<CompareAnalysisResponse>('/api/analysis/compare', {
+      method: 'POST',
+      body: formData,
+    }),
+
+  getSentinelStatus: () => requestJson<SentinelStatus>('/api/satellite/status'),
+
+  acquireSentinelPair: (payload: {
+    river_stretch_id: number;
+    before_from: string;
+    before_to: string;
+    after_from: string;
+    after_to: string;
+    size_km: number;
+    max_cloud_pct: number;
+  }) =>
+    requestJson<SentinelAcquireResponse>('/api/satellite/acquire', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  getMiningZones: () => requestJson<MiningZone[]>('/api/mining-zones'),
+
+  uploadMiningZones: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return requestJson<MiningZone[]>('/api/mining-zones/upload', {
+      method: 'POST',
+      body: fd,
+    });
+  },
+
+  checkMiningZone: (payload: { latitude: number; longitude: number; radius_m: number; river_name?: string }) =>
+    requestJson<MiningZoneCheckResponse>('/api/mining-zones/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  getEnvironmentalMetrics: (riverStretchId?: number) => {
+    const qs = riverStretchId ? `?river_stretch_id=${riverStretchId}` : '';
+    return requestJson<EnvironmentalMetric[]>(`/api/environmental${qs}`);
+  },
+
+  evidencePdfUrl: (detectionId: number) => `${API_BASE}/api/evidence/${detectionId}/pdf`,
+
+  resetDemo: () =>
+    requestJson<{ status: string; message: string }>('/api/demo/reset', {
+      method: 'POST',
+    }),
+};
