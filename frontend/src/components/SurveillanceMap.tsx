@@ -132,22 +132,19 @@ export const SurveillanceMap: React.FC<SurveillanceMapProps> = ({
       <MapContainer center={viewCoords} zoom={viewZoom} className="w-full h-full z-10">
         {basemap === 'imagery' ? (
           <TileLayer
-            attribution='Imagery &copy; <a href="https://www.esri.com/">Esri</a>, Maxar, Earthstar Geographics'
-            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+            attribution='Imagery &copy; <a href="https://s2maps.eu">Sentinel-2 cloudless</a> by EOX'
+            url="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
+            maxNativeZoom={14}
             maxZoom={18}
           />
         ) : (
-          <>
-            <TileLayer
-              attribution='&copy; <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, OpenStreetMap contributors'
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
-              maxZoom={16}
-            />
-            <TileLayer
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
-              maxZoom={16}
-            />
-          </>
+          <TileLayer
+            attribution='Imagery &copy; <a href="https://s2maps.eu">Sentinel-2 cloudless</a> by EOX'
+            url="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
+            maxNativeZoom={14}
+            maxZoom={18}
+            className="map-tiles-dark"
+          />
         )}
         <MapController center={viewCoords} zoom={viewZoom} />
 

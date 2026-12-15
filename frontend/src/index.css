@@ -35,6 +35,10 @@
   font-family: 'Inter', system-ui, sans-serif;
 }
 
+.map-tiles-dark {
+  filter: grayscale(1) brightness(0.55) contrast(1.15);
+}
+
 .leaflet-popup-content-wrapper,
 .leaflet-popup-tip {
   background: #ffffff;
