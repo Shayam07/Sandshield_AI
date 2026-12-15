@@ -17,12 +17,13 @@ import type {
   SentinelAcquireResponse,
   SentinelStatus,
 } from '../types';
-export const API_BASE = `${(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')}/api`;
+export const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+export const API_BASE = `${API_ORIGIN}/api`;
 
 export function mediaUrl(path: string): string {
   if (!path) return '';
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
-  return `${API_BASE}${path}`;
+  return `${API_ORIGIN}${path}`;
 }
 
 export function adminHeaders(token?: string, actor?: string): Record<string, string> {
@@ -33,7 +34,7 @@ export function adminHeaders(token?: string, actor?: string): Record<string, str
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${url}`, init);
+  const res = await fetch(`${API_ORIGIN}${url}`, init);
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
@@ -159,7 +160,7 @@ export const api = {
     return requestJson<EnvironmentalMetric[]>(`/api/environmental${qs}`);
   },
 
-  evidencePdfUrl: (detectionId: number) => `${API_BASE}/api/evidence/${detectionId}/pdf`,
+  evidencePdfUrl: (detectionId: number) => `${API_ORIGIN}/api/evidence/${detectionId}/pdf`,
 
   resetDemo: () =>
     requestJson<{ status: string; message: string }>('/api/demo/reset', {

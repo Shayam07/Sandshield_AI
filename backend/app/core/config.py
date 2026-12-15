@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     STORAGE_DIR: str = str(BASE_DIR / "storage")
     MAX_UPLOAD_MB: int = 15
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173"
+    # Regex for extra allowed origins, e.g. all Vercel deployment URLs.
+    CORS_ORIGIN_REGEX: str = r"https://[a-z0-9-]+\.vercel\.app"
 
     # Optional Copernicus Data Space Ecosystem (Sentinel Hub) OAuth2 credentials.
     # Demo Mode works without them; live Sentinel-2 acquisition needs both values.
