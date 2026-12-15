@@ -34,7 +34,9 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: React.FC<{ className?: s
   { id: 'zones', label: 'Mining Zones', icon: Layers },
   { id: 'environmental', label: 'Environmental Monitoring', icon: Activity },
   { id: 'evidence', label: 'Evidence Centre', icon: FileCheck2 },
-  { id: 'settings', label: 'Settings & About', icon: Settings },
+  { id: 'alerts', label: 'Alerts & Notifications', icon: AlertTriangle },
+  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'about', label: 'About', icon: Compass },
 ];
 
 export const Layout: React.FC<LayoutProps> = ({
@@ -48,33 +50,33 @@ export const Layout: React.FC<LayoutProps> = ({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#091221] border-r border-slate-800/80 w-64 select-none">
-      <div className="px-5 py-5 border-b border-slate-800/80 flex items-center justify-between">
+    <div className="flex flex-col h-full bg-white border-r border-slate-200 w-64 select-none">
+      <div className="px-5 py-5 border-b border-slate-200 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center text-cyan-300">
+          <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
             <Compass className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-sm font-semibold tracking-tight text-slate-100">SandShield AI</div>
-            <div className="text-[11px] text-cyan-400/90 font-mono">INNOVATHON 2026</div>
+            <div className="text-sm font-semibold tracking-tight text-slate-900">SandShield AI</div>
+            <div className="text-[11px] text-emerald-700 font-mono">INNOVATHON 2026</div>
           </div>
         </div>
         <button
           onClick={() => setMobileOpen(false)}
-          className="lg:hidden p-1 text-slate-400 hover:text-slate-100"
+          className="lg:hidden p-1 text-slate-600 hover:text-slate-900"
           aria-label="Close navigation"
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      <div className="px-4 py-3 border-b border-slate-800/60">
+      <div className="px-4 py-3 border-b border-slate-200">
         <button
           onClick={() => {
             onOpenDemoTour();
             setMobileOpen(false);
           }}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-cyan-200 text-xs font-medium transition-colors"
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-medium transition-colors"
         >
           <PlayCircle className="w-4 h-4" />
           Guided 3–5 Min Demo Tour
@@ -94,31 +96,31 @@ export const Layout: React.FC<LayoutProps> = ({
               }}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                 active
-                  ? 'bg-cyan-500/15 text-cyan-200 border border-cyan-500/30'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 border border-transparent'
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent'
               }`}
             >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-cyan-400' : 'text-slate-400'}`} />
+              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-emerald-700' : 'text-slate-600'}`} />
               <span className="truncate">{item.label}</span>
             </button>
           );
         })}
       </nav>
 
-      <div className="p-4 border-t border-slate-800/80 space-y-2.5 text-xs">
+      <div className="p-4 border-t border-slate-200 space-y-2.5 text-xs">
         <div className="flex items-center justify-between">
-          <span className="text-slate-400">API Connectivity</span>
+          <span className="text-slate-600">API Connectivity</span>
           <span
             className={`inline-flex items-center gap-1.5 font-mono ${
-              backendHealthy ? 'text-emerald-400' : 'text-rose-400'
+              backendHealthy ? 'text-emerald-700' : 'text-rose-700'
             }`}
           >
-            <span className={`w-2 h-2 rounded-full ${backendHealthy ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+            <span className={`w-2 h-2 rounded-full ${backendHealthy ? 'bg-emerald-500' : 'bg-rose-500'}`} />
             {backendHealthy ? 'Connected' : 'Offline'}
           </span>
         </div>
-        <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-200/90 leading-relaxed">
-          <div className="flex items-center gap-1.5 font-semibold text-amber-300 mb-1">
+        <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 leading-relaxed">
+          <div className="flex items-center gap-1.5 font-semibold text-amber-700 mb-1">
             <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
             Verification Policy
           </div>
@@ -129,47 +131,47 @@ export const Layout: React.FC<LayoutProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#060d18] text-slate-100">
+    <div className="min-h-screen flex bg-slate-50 text-slate-900">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block shrink-0">{sidebarContent}</aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/70" onClick={() => setMobileOpen(false)} />
+          <div className="fixed inset-0 bg-slate-900/30" onClick={() => setMobileOpen(false)} />
           <div className="relative z-10">{sidebarContent}</div>
         </div>
       )}
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 bg-[#08101e]/95 backdrop-blur border-b border-slate-800/80 px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-lg bg-slate-800/70 text-slate-200 hover:bg-slate-700"
+              className="lg:hidden p-2 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200"
               aria-label="Open navigation"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div>
-              <h1 className="text-sm sm:text-base font-semibold text-slate-100">
+              <h1 className="text-sm sm:text-base font-semibold text-slate-900">
                 {NAV_ITEMS.find((n) => n.id === activeNav)?.label}
               </h1>
-              <p className="text-[11px] text-slate-400 hidden sm:block">
-                Protecting River Ecosystems Through Intelligent Geospatial Surveillance
+              <p className="text-[11px] text-slate-600 hidden sm:block">
+                Tamil Nadu river surveillance · synthetic demonstration data
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
             {demoMode && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-teal-500/15 border border-teal-400/35 text-teal-200 text-xs font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-teal-400" />
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 DEMO MODE · Synthetic Dataset
               </span>
             )}
-            <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-800/80 border border-slate-700 text-slate-300 text-xs">
+            <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 border border-slate-300 text-slate-700 text-xs">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
               Requires Authorized Human Review
             </span>
@@ -178,7 +180,7 @@ export const Layout: React.FC<LayoutProps> = ({
 
         <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">{children}</main>
 
-        <footer className="border-t border-slate-800/80 bg-[#070f1c] px-4 lg:px-6 py-3 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <footer className="border-t border-slate-200 bg-white px-4 lg:px-6 py-3 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <span>
             SandShield AI identifies potentially suspicious geospatial changes. Satellite-based detections do not
             independently establish illegal mining. All findings require verification by authorized personnel.

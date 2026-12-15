@@ -13,7 +13,7 @@ const DEMO_STEPS: { title: string; nav: NavSection; description: string; actionL
     title: '1. Command Centre & Problem Context',
     nav: 'overview',
     description:
-      'Review monitored demonstration river corridors, pending field verifications, risk distribution, and recent triage logs.',
+      'Review monitored Tamil Nadu demonstration river corridors, pending field verifications, risk distribution, and recent triage logs.',
     actionLabel: 'Go to Overview',
   },
   {
@@ -51,6 +51,13 @@ const DEMO_STEPS: { title: string; nav: NavSection; description: string; actionL
       'Track remotely observed exposed sand-area trends, channel shift indicators, and bank erosion proxies over multi-month observation windows.',
     actionLabel: 'View Environmental Monitoring',
   },
+  {
+    title: '7. Review-Gated Alerts & Notification History',
+    nav: 'alerts',
+    description:
+      'Draft an alert from a detection, approve it explicitly, and inspect simulated SMS/email history. Demo notifications are clearly marked as not sent.',
+    actionLabel: 'Open Alerts',
+  },
 ];
 
 export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose, onNavigate }) => {
@@ -60,18 +67,18 @@ export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose,
   const step = DEMO_STEPS[stepIdx];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-      <div className="w-full max-w-2xl rounded-xl bg-[#0b1526] border border-cyan-500/35 shadow-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+      <div className="w-full max-w-2xl rounded-xl bg-white border border-emerald-300 shadow-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-400">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-700">
               INNOVATHON 2026 · Guided 3–5 Min Demonstration Path
             </span>
-            <h2 className="text-lg font-semibold text-slate-100 mt-0.5">{step.title}</h2>
+            <h2 className="text-lg font-semibold text-slate-900 mt-0.5">{step.title}</h2>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100"
             aria-label="Close demo guide"
           >
             <X className="w-5 h-5" />
@@ -85,19 +92,19 @@ export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose,
                 key={s.title}
                 onClick={() => setStepIdx(idx)}
                 className={`h-2 flex-1 rounded-full transition-colors ${
-                  idx === stepIdx ? 'bg-cyan-400' : idx < stepIdx ? 'bg-teal-600' : 'bg-slate-800'
+                  idx === stepIdx ? 'bg-emerald-500' : idx < stepIdx ? 'bg-emerald-500' : 'bg-slate-100'
                 }`}
                 title={s.title}
               />
             ))}
           </div>
 
-          <p className="text-sm text-slate-300 leading-relaxed">{step.description}</p>
+          <p className="text-sm text-slate-700 leading-relaxed">{step.description}</p>
 
-          <div className="p-3.5 rounded-lg bg-slate-900/80 border border-slate-800 text-xs text-slate-400 leading-relaxed">
-            <strong className="text-slate-200">Demonstration Notice:</strong> All preloaded river corridors, satellite
-            imagery pairs, and mining lease polygons are synthetic demonstration data designed for reproducible
-            evaluation without external API credentials.
+          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+            <strong className="text-slate-800">Demonstration Notice:</strong> All preloaded Tamil Nadu river corridors,
+            satellite imagery pairs, environmental indicators, alerts, and mining lease polygons are synthetic
+            demonstration data designed for reproducible evaluation without external API credentials.
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
@@ -105,14 +112,14 @@ export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose,
               <button
                 disabled={stepIdx === 0}
                 onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-                className="px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+                className="px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-40"
               >
                 Previous
               </button>
               <button
                 disabled={stepIdx === DEMO_STEPS.length - 1}
                 onClick={() => setStepIdx((i) => Math.min(DEMO_STEPS.length - 1, i + 1))}
-                className="px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+                className="px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-40"
               >
                 Next Step
               </button>
@@ -123,7 +130,7 @@ export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose,
                 onNavigate(step.nav);
                 onClose();
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
             >
               {stepIdx === DEMO_STEPS.length - 1 ? (
                 <>

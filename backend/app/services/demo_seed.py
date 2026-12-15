@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -8,14 +9,18 @@ from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    AlertNotification,
+    AlertRecipient,
     DetectionRecord,
     EnvironmentalMetric,
     InspectionLog,
     MiningZone,
+    NotificationDelivery,
     RiverStretch,
     SatelliteObservation,
 )
 from app.services.change_detection import BaselineCVChangeDetector
+from app.services import notification_service, settings_service
 from app.services.permission_service import verify_location_against_zones
 from app.services.risk_engine import compute_explainable_risk
 
@@ -111,10 +116,19 @@ def _generate_river_scene(
 
 def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
     """Populate database with consistent, clearly labelled demonstration data."""
-    if not force and db.query(RiverStretch).count() > 0:
+    # Upgrade guard: earlier builds seeded other Indian states. In demo mode those
+    # rows are replaced automatically so the demonstration stays Tamil Nadu-only.
+    legacy_rows = db.query(RiverStretch).filter(RiverStretch.state != "Tamil Nadu").count()
+    missing_notification_rows = (
+        db.query(AlertRecipient).count() == 0 or db.query(AlertNotification).count() == 0
+    )
+    if not force and db.query(RiverStretch).count() > 0 and legacy_rows == 0 and not missing_notification_rows:
         return
 
-    if force:
+    if force or legacy_rows or missing_notification_rows:
+        db.query(NotificationDelivery).delete()
+        db.query(AlertNotification).delete()
+        db.query(AlertRecipient).delete()
         db.query(InspectionLog).delete()
         db.query(DetectionRecord).delete()
         db.query(EnvironmentalMetric).delete()
@@ -129,120 +143,120 @@ def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
     # 1. River Stretches (clearly labelled demonstration corridors)
     stretches_spec = [
         {
-            "code": "RS-SON-01",
-            "name": "Son River — Koelwar Sandbar Corridor (DEMO)",
-            "river_name": "Son River",
-            "district": "Bhojpur",
-            "state": "Bihar",
+            "code": "RS-KAV-01",
+            "name": "Kaveri River — Erode Sandbar Corridor (SYNTHETIC DEMO)",
+            "river_name": "Kaveri River",
+            "district": "Erode",
+            "state": "Tamil Nadu",
             "length_km": 18.4,
             "monitored_area_sq_km": 24.6,
-            "center_lat": 25.574,
-            "center_lng": 84.792,
+            "center_lat": 11.341,
+            "center_lng": 77.717,
             "geometry_geojson": {
                 "type": "LineString",
-                "coordinates": [[84.745, 25.522], [84.768, 25.548], [84.792, 25.574], [84.812, 25.603], [84.835, 25.631]],
+                "coordinates": [[77.690, 11.330], [77.705, 11.337], [77.717, 11.341], [77.730, 11.348], [77.744, 11.356]],
             },
             "boundary_geojson": {
                 "type": "Polygon",
-                "coordinates": [[[84.736, 25.524], [84.782, 25.581], [84.826, 25.636], [84.844, 25.626], [84.801, 25.569], [84.754, 25.517], [84.736, 25.524]]],
+                "coordinates": [[[77.682, 11.326], [77.712, 11.347], [77.750, 11.362], [77.756, 11.351], [77.717, 11.330], [77.680, 11.316], [77.682, 11.326]]],
             },
-            "description": "Demonstration alluvial sandbar stretch along the lower Son River corridor.",
+            "description": "Synthetic Tamil Nadu demonstration corridor representing an alluvial sandbar reach near Erode. Not a real incident.",
             "variant": "high_excavation",
             "before_date": "2026-01-12",
             "after_date": "2026-03-18",
-            "det_lat": 25.579,
-            "det_lng": 84.795,
-            "det_location": "Koelwar North Bar Cluster (DEMO)",
+            "det_lat": 11.344,
+            "det_lng": 77.720,
+            "det_location": "Erode North Bar Cluster (SYNTHETIC DEMO)",
             "channel_dist_m": 65.0,
             "repeated_obs": 3,
             "hist_count": 3,
             "status": "Field verification required",
         },
         {
-            "code": "RS-YAM-02",
-            "name": "Yamuna River — Baghpat Floodplain Reach (DEMO)",
-            "river_name": "Yamuna River",
-            "district": "Baghpat",
-            "state": "Uttar Pradesh",
+            "code": "RS-KAV-02",
+            "name": "Kaveri River — Karur Floodplain Reach (SYNTHETIC DEMO)",
+            "river_name": "Kaveri River",
+            "district": "Karur",
+            "state": "Tamil Nadu",
             "length_km": 14.2,
             "monitored_area_sq_km": 17.8,
-            "center_lat": 28.948,
-            "center_lng": 77.212,
+            "center_lat": 10.960,
+            "center_lng": 78.078,
             "geometry_geojson": {
                 "type": "LineString",
-                "coordinates": [[77.201, 28.995], [77.208, 28.971], [77.212, 28.948], [77.219, 28.923], [77.226, 28.901]],
+                "coordinates": [[78.055, 10.980], [78.065, 10.970], [78.078, 10.960], [78.090, 10.948], [78.102, 10.936]],
             },
             "boundary_geojson": {
                 "type": "Polygon",
-                "coordinates": [[[77.192, 28.995], [77.204, 28.948], [77.218, 28.900], [77.235, 28.903], [77.221, 28.949], [77.210, 28.996], [77.192, 28.995]]],
+                "coordinates": [[[78.048, 10.986], [78.076, 10.966], [78.108, 10.930], [78.116, 10.938], [78.082, 10.972], [78.054, 10.994], [78.048, 10.986]]],
             },
-            "description": "Demonstration meandering floodplain stretch monitored for bank-edge disturbance.",
+            "description": "Synthetic Tamil Nadu demonstration reach for bank-edge disturbance near Karur. Not a real incident.",
             "variant": "boundary_overlap",
             "before_date": "2026-01-20",
             "after_date": "2026-03-22",
-            "det_lat": 28.951,
-            "det_lng": 77.214,
-            "det_location": "Baghpat East Meander Edge (DEMO)",
+            "det_lat": 10.963,
+            "det_lng": 78.080,
+            "det_location": "Karur East Meander Edge (SYNTHETIC DEMO)",
             "channel_dist_m": 110.0,
             "repeated_obs": 2,
             "hist_count": 2,
             "status": "Under review",
         },
         {
-            "code": "RS-NAR-03",
-            "name": "Narmada River — Hoshangabad Midstream Reach (DEMO)",
-            "river_name": "Narmada River",
-            "district": "Narmadapuram",
-            "state": "Madhya Pradesh",
+            "code": "RS-VAI-03",
+            "name": "Vaigai River — Madurai Urban Reach (SYNTHETIC DEMO)",
+            "river_name": "Vaigai River",
+            "district": "Madurai",
+            "state": "Tamil Nadu",
             "length_km": 16.0,
             "monitored_area_sq_km": 20.1,
-            "center_lat": 22.762,
-            "center_lng": 77.725,
+            "center_lat": 9.925,
+            "center_lng": 78.120,
             "geometry_geojson": {
                 "type": "LineString",
-                "coordinates": [[77.675, 22.752], [77.701, 22.758], [77.725, 22.762], [77.752, 22.769], [77.778, 22.774]],
+                "coordinates": [[78.108, 9.965], [78.114, 9.945], [78.120, 9.925], [78.126, 9.905], [78.132, 9.885]],
             },
             "boundary_geojson": {
                 "type": "Polygon",
-                "coordinates": [[[77.673, 22.761], [77.725, 22.771], [77.779, 22.782], [77.781, 22.764], [77.726, 22.753], [77.674, 22.743], [77.673, 22.761]]],
+                "coordinates": [[[78.100, 9.970], [78.118, 9.930], [78.138, 9.880], [78.146, 9.886], [78.126, 9.928], [78.108, 9.976], [78.100, 9.970]]],
             },
-            "description": "Demonstration reach comparing natural seasonal bar shifts against an active demo lease zone.",
+            "description": "Synthetic Tamil Nadu demonstration reach comparing seasonal bar shift with a demo lease near Madurai.",
             "variant": "low_seasonal",
             "before_date": "2026-01-08",
             "after_date": "2026-03-14",
-            "det_lat": 22.762,
-            "det_lng": 77.726,
-            "det_location": "Hoshangabad Permitted Bar (DEMO)",
+            "det_lat": 9.927,
+            "det_lng": 78.122,
+            "det_location": "Madurai Permitted Bar (SYNTHETIC DEMO)",
             "channel_dist_m": 180.0,
             "repeated_obs": 1,
             "hist_count": 0,
             "status": "Verified by authorized reviewer",
         },
         {
-            "code": "RS-CHM-04",
-            "name": "Chambal River — Dholpur Sanctuary Buffer (DEMO)",
-            "river_name": "Chambal River",
-            "district": "Dholpur",
-            "state": "Rajasthan",
+            "code": "RS-TAM-04",
+            "name": "Tamiraparani River — Tirunelveli Sensitive Buffer (SYNTHETIC DEMO)",
+            "river_name": "Tamiraparani River",
+            "district": "Tirunelveli",
+            "state": "Tamil Nadu",
             "length_km": 21.5,
             "monitored_area_sq_km": 28.4,
-            "center_lat": 26.648,
-            "center_lng": 77.912,
+            "center_lat": 8.730,
+            "center_lng": 77.700,
             "geometry_geojson": {
                 "type": "LineString",
-                "coordinates": [[77.855, 26.625], [77.884, 26.636], [77.912, 26.648], [77.940, 26.662], [77.968, 26.674]],
+                "coordinates": [[77.670, 8.745], [77.685, 8.735], [77.700, 8.730], [77.715, 8.720], [77.730, 8.708]],
             },
             "boundary_geojson": {
                 "type": "Polygon",
-                "coordinates": [[[77.852, 26.634], [77.910, 26.658], [77.967, 26.683], [77.972, 26.665], [77.915, 26.639], [77.857, 26.616], [77.852, 26.634]]],
+                "coordinates": [[[77.662, 8.750], [77.698, 8.734], [77.736, 8.702], [77.744, 8.712], [77.704, 8.742], [77.668, 8.758], [77.662, 8.750]]],
             },
-            "description": "Demonstration ecologically sensitive buffer corridor monitored for multi-pit sandbar disturbance.",
+            "description": "Synthetic Tamil Nadu demonstration riparian buffer near Tirunelveli for multi-pit change scenarios. Not a real incident.",
             "variant": "critical_cluster",
             "before_date": "2026-01-15",
             "after_date": "2026-03-25",
-            "det_lat": 26.649,
-            "det_lng": 77.914,
-            "det_location": "Dholpur South Ravine Bar (DEMO)",
+            "det_lat": 8.732,
+            "det_lng": 77.704,
+            "det_location": "Tirunelveli South Ravine Bar (SYNTHETIC DEMO)",
             "channel_dist_m": 45.0,
             "repeated_obs": 4,
             "hist_count": 4,
@@ -253,10 +267,10 @@ def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
     # 2. Synthetic Demonstration Mining Permission Zones
     zones_spec = [
         {
-            "zone_code": "MZ-DEMO-SON-01",
-            "name": "Son South Approved Demo Lease (Synthetic)",
-            "river_name": "Son River",
-            "district": "Bhojpur",
+            "zone_code": "MZ-DEMO-TN-KAV-01",
+            "name": "Erode Approved Demo Lease (Synthetic)",
+            "river_name": "Kaveri River",
+            "district": "Erode",
             "permit_status": "approved_demo",
             "valid_from": "2025-10-01",
             "valid_until": "2027-09-30",
@@ -264,15 +278,15 @@ def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
             "area_ha": 19.4,
             "geometry_geojson": {
                 "type": "Polygon",
-                "coordinates": [[[84.760, 25.542], [84.772, 25.542], [84.772, 25.552], [84.760, 25.552], [84.760, 25.542]]],
+                "coordinates": [[[77.712, 11.339], [77.728, 11.339], [77.728, 11.349], [77.712, 11.349], [77.712, 11.339]]],
             },
-            "source_note": "Synthetic demonstration polygon (not an official government lease record).",
+            "source_note": "Synthetic Tamil Nadu demonstration polygon. Not an official government lease record.",
         },
         {
-            "zone_code": "MZ-DEMO-YAM-02",
-            "name": "Baghpat Buffer Demo Zone (Expired Permit)",
-            "river_name": "Yamuna River",
-            "district": "Baghpat",
+            "zone_code": "MZ-DEMO-TN-KAV-02",
+            "name": "Karur Buffer Demo Zone (Expired Permit)",
+            "river_name": "Kaveri River",
+            "district": "Karur",
             "permit_status": "expired_demo",
             "valid_from": "2023-11-01",
             "valid_until": "2025-06-30",
@@ -280,15 +294,15 @@ def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
             "area_ha": 14.2,
             "geometry_geojson": {
                 "type": "Polygon",
-                "coordinates": [[[77.209, 28.947], [77.218, 28.947], [77.218, 28.955], [77.209, 28.955], [77.209, 28.947]]],
+                "coordinates": [[[78.074, 10.958], [78.086, 10.958], [78.086, 10.968], [78.074, 10.968], [78.074, 10.958]]],
             },
-            "source_note": "Synthetic demonstration polygon representing an expired permit boundary.",
+            "source_note": "Synthetic Tamil Nadu demonstration polygon representing an expired permit boundary.",
         },
         {
-            "zone_code": "MZ-DEMO-NAR-03",
-            "name": "Hoshangabad Approved Demo Lease (Synthetic)",
-            "river_name": "Narmada River",
-            "district": "Narmadapuram",
+            "zone_code": "MZ-DEMO-TN-VAI-03",
+            "name": "Madurai Approved Demo Lease (Synthetic)",
+            "river_name": "Vaigai River",
+            "district": "Madurai",
             "permit_status": "approved_demo",
             "valid_from": "2025-11-15",
             "valid_until": "2027-05-30",
@@ -296,9 +310,9 @@ def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
             "area_ha": 22.8,
             "geometry_geojson": {
                 "type": "Polygon",
-                "coordinates": [[[77.720, 22.757], [77.732, 22.757], [77.732, 22.767], [77.720, 22.767], [77.720, 22.757]]],
+                "coordinates": [[[78.116, 9.923], [78.128, 9.923], [78.128, 9.931], [78.116, 9.931], [78.116, 9.923]]],
             },
-            "source_note": "Synthetic demonstration polygon representing an active permit zone.",
+            "source_note": "Synthetic Tamil Nadu demonstration polygon. Not an official government lease record.",
         },
     ]
 
@@ -320,6 +334,35 @@ def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
         )
         db.add(mz)
         db_zones.append(mz)
+    db.flush()
+
+    # 3. Placeholder notification recipients. These are reserved example domains
+    # and a placeholder phone number; none belong to a government authority.
+    recipient_specs = [
+        {
+            "recipient_code": "RC-DEMO-SMS-01",
+            "display_name": "Demo SMS Desk (Placeholder)",
+            "role": "Demonstration Recipient",
+            "channel": "sms",
+            "phone_number": "+910000000000",
+            "email": None,
+            "district": None,
+        },
+        {
+            "recipient_code": "RC-DEMO-EMAIL-01",
+            "display_name": "Demo Email Desk (Placeholder)",
+            "role": "Demonstration Recipient",
+            "channel": "email",
+            "phone_number": None,
+            "email": "sandshield.demo@example.invalid",
+            "district": None,
+        },
+    ]
+    db_recipients: List[AlertRecipient] = []
+    for spec in recipient_specs:
+        recipient = AlertRecipient(**spec, is_active=True, is_demo=True)
+        db.add(recipient)
+        db_recipients.append(recipient)
     db.flush()
 
     detector = BaselineCVChangeDetector()
@@ -415,13 +458,16 @@ def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
             inspection_status=spec["status"],
             methodology=cv_res.methodology,
             factor_breakdown_json=json.dumps([f.model_dump() for f in risk_res.factors]),
-            uncertainty_notes=" ".join(cv_res.limitations + risk_res.uncertainty_indicators),
+            uncertainty_notes=(
+                " ".join(cv_res.limitations + risk_res.uncertainty_indicators)
+                + " SYNTHETIC DEMO RECORD — not a verified real-world incident."
+            ),
             regions_json=json.dumps(cv_res.regions),
             before_image_file=cv_res.before_filename,
             after_image_file=cv_res.after_filename,
             overlay_image_file=cv_res.overlay_filename,
             heatmap_image_file=cv_res.heatmap_filename,
-            summary=cv_res.summary,
+            summary=f"[SYNTHETIC DEMO RECORD — NOT A VERIFIED INCIDENT] {cv_res.summary}",
             is_demo=True,
         )
         db.add(det)
@@ -433,9 +479,51 @@ def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
                 previous_status=None,
                 new_status=spec["status"],
                 reviewer_role="Demo System Triage Queue",
-                notes="Initial baseline CV detection seeded for INNOVATHON 2026 demonstration workflow.",
+                notes="Initial baseline CV detection seeded for the Tamil Nadu synthetic demonstration workflow.",
             )
         )
+
+        # 5. Pre-reviewed sample alerts. Delivery is never simulated as sent.
+        if idx <= 3:
+            demo_severity = settings_service.severity_from_score(
+                risk_res.risk_score, settings_service.DEFAULT_ALERT_THRESHOLDS
+            )
+            alert = AlertNotification(
+                alert_code=f"ALT-DEMO-TN-{idx:02d}",
+                detection_id=det.id,
+                district=spec["district"],
+                latitude=spec["det_lat"],
+                longitude=spec["det_lng"],
+                severity=demo_severity,
+                risk_score=risk_res.risk_score,
+                detection_date=spec["after_date"],
+                evidence_url=f"/api/evidence/{det.id}/pdf",
+                summary=(
+                    f"[SYNTHETIC DEMO RECORD — NOT A VERIFIED INCIDENT] "
+                    f"{spec['det_location']} · {demo_severity.upper()} priority · "
+                    f"risk {risk_res.risk_score:.1f}/100."
+                ),
+                approval_status="approved",
+                approved_by="Demo System Triage Queue",
+                approved_at=datetime.now(timezone.utc),
+                created_by="Demo System Triage Queue",
+                is_demo=True,
+            )
+            db.add(alert)
+            db.flush()
+            for recipient in db_recipients:
+                db.add(
+                    NotificationDelivery(
+                        alert_id=alert.id,
+                        recipient_id=recipient.id,
+                        channel=recipient.channel,
+                        recipient_label=notification_service.recipient_label(recipient),
+                        delivery_status=notification_service.DEMO_NOT_SENT,
+                        provider_detail=notification_service.notification_text(alert),
+                        provider_reference=None,
+                        sent_at=None,
+                    )
+                )
 
         # Environmental remote-observation indicator series (5 dates per river stretch)
         dates = ["2025-11-15", "2025-12-18", "2026-01-15", "2026-02-18", "2026-03-20"]

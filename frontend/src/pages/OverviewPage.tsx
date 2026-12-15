@@ -11,12 +11,22 @@ import {
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api/client';
 import { PermissionBadge, RiskBadge, StatusBadge } from '../components/Badges';
+import { MapFocusButton } from '../components/MapFocusButton';
 import { SurveillanceMap } from '../components/SurveillanceMap';
-import type { DetectionRecord, MiningZone, NavSection, OverviewData, RiverStretch } from '../types';
+import type {
+  DetectionRecord,
+  MapFocusTarget,
+  MiningZone,
+  NavSection,
+  OverviewData,
+  RiverStretch,
+} from '../types';
+import { mapTargetFromDetection } from '../utils/mapFocus';
 
 interface OverviewPageProps {
   onNavigate: (nav: NavSection) => void;
   onSelectDetectionForReport: (det: DetectionRecord) => void;
+  onViewOnMap: (target: MapFocusTarget) => void;
 }
 
 const RISK_BAR_COLORS: Record<string, string> = {
@@ -26,7 +36,11 @@ const RISK_BAR_COLORS: Record<string, string> = {
   critical: '#f43f5e',
 };
 
-export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelectDetectionForReport }) => {
+export const OverviewPage: React.FC<OverviewPageProps> = ({
+  onNavigate,
+  onSelectDetectionForReport,
+  onViewOnMap,
+}) => {
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [stretches, setStretches] = useState<RiverStretch[]>([]);
   const [zones, setZones] = useState<MiningZone[]>([]);
@@ -71,14 +85,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
 
   return (
     <div className="space-y-6">
+      <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-900 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="font-semibold">Demonstration scope: Tamil Nadu, India</span>
+        <span>All preloaded rivers, districts, detections and alerts are SYNTHETIC demo records — not verified incidents.</span>
+      </div>
+
       {/* Filter Toolbar */}
-      <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4 flex flex-wrap items-end gap-3">
+      <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4 flex flex-wrap items-end gap-3">
         <div className="min-w-[150px] flex-1">
-          <label className="block text-[11px] font-medium text-slate-400 mb-1">River Filter</label>
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">River Filter</label>
           <select
             value={river}
             onChange={(e) => setRiver(e.target.value)}
-            className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+            className="w-full rounded-lg bg-slate-50 border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
           >
             <option value="">All Rivers (Demo)</option>
             {overview?.available_rivers.map((r) => (
@@ -90,11 +109,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
         </div>
 
         <div className="min-w-[150px] flex-1">
-          <label className="block text-[11px] font-medium text-slate-400 mb-1">District Filter</label>
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">District Filter</label>
           <select
             value={district}
             onChange={(e) => setDistrict(e.target.value)}
-            className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+            className="w-full rounded-lg bg-slate-50 border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
           >
             <option value="">All Districts</option>
             {overview?.available_districts.map((d) => (
@@ -106,11 +125,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
         </div>
 
         <div className="min-w-[140px] flex-1">
-          <label className="block text-[11px] font-medium text-slate-400 mb-1">Risk Category</label>
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">Risk Category</label>
           <select
             value={riskCategory}
             onChange={(e) => setRiskCategory(e.target.value)}
-            className="w-full rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+            className="w-full rounded-lg bg-slate-50 border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
           >
             <option value="">All Risk Tiers</option>
             <option value="critical">Critical</option>
@@ -121,22 +140,22 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-slate-400 mb-1">Observation From</label>
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">Observation From</label>
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+            className="rounded-lg bg-slate-50 border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
           />
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-slate-400 mb-1">Observation To</label>
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">Observation To</label>
           <input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="rounded-lg bg-[#060d18] border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+            className="rounded-lg bg-slate-50 border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
           />
         </div>
 
@@ -148,89 +167,89 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
             setDateFrom('');
             setDateTo('');
           }}
-          className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 inline-flex items-center gap-1.5"
+          className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 inline-flex items-center gap-1.5"
         >
           <RefreshCw className="w-3.5 h-3.5" /> Reset Filters
         </button>
       </div>
 
       {error && (
-        <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-4 text-sm text-rose-200">{error}</div>
+        <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800">{error}</div>
       )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-        <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4">
+          <div className="flex items-center justify-between text-xs text-slate-600">
             <span>Monitored River Stretches</span>
-            <Radar className="w-4 h-4 text-cyan-400" />
+            <Radar className="w-4 h-4 text-emerald-700" />
           </div>
-          <div className="mt-2 text-2xl font-bold font-mono text-slate-100">
+          <div className="mt-2 text-2xl font-bold font-mono text-slate-900">
             {loading ? '—' : overview?.monitored_stretches_count ?? 0}
           </div>
-          <div className="mt-1 text-[11px] text-teal-400">Demonstration corridors</div>
+          <div className="mt-1 text-[11px] text-emerald-600">Demonstration corridors</div>
         </div>
 
-        <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4">
+          <div className="flex items-center justify-between text-xs text-slate-600">
             <span>Suspicious Changes</span>
             <MapPin className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="mt-2 text-2xl font-bold font-mono text-slate-100">
+          <div className="mt-2 text-2xl font-bold font-mono text-slate-900">
             {loading ? '—' : overview?.suspicious_detections_count ?? 0}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
+          <div className="mt-1 text-[11px] text-slate-600">
             {overview ? `${overview.total_detected_change_ha.toFixed(2)} ha flagged` : 'Flagged sites'}
           </div>
         </div>
 
-        <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4">
+          <div className="flex items-center justify-between text-xs text-slate-600">
             <span>High-Priority Locations</span>
             <AlertOctagon className="w-4 h-4 text-rose-400" />
           </div>
-          <div className="mt-2 text-2xl font-bold font-mono text-rose-300">
+          <div className="mt-2 text-2xl font-bold font-mono text-rose-700">
             {loading ? '—' : overview?.high_priority_count ?? 0}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">High or Critical risk tier</div>
+          <div className="mt-1 text-[11px] text-slate-600">High or Critical risk tier</div>
         </div>
 
-        <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4">
+          <div className="flex items-center justify-between text-xs text-slate-600">
             <span>Pending Verifications</span>
-            <Clock className="w-4 h-4 text-cyan-400" />
+            <Clock className="w-4 h-4 text-emerald-700" />
           </div>
-          <div className="mt-2 text-2xl font-bold font-mono text-amber-300">
+          <div className="mt-2 text-2xl font-bold font-mono text-amber-700">
             {loading ? '—' : overview?.pending_verifications_count ?? 0}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">Awaiting human review</div>
+          <div className="mt-1 text-[11px] text-slate-600">Awaiting human review</div>
         </div>
 
-        <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4">
+          <div className="flex items-center justify-between text-xs text-slate-600">
             <span>Monitored Area</span>
-            <ShieldCheck className="w-4 h-4 text-teal-400" />
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="mt-2 text-2xl font-bold font-mono text-slate-100">
+          <div className="mt-2 text-2xl font-bold font-mono text-slate-900">
             {loading ? '—' : `${overview?.total_monitored_area_sq_km ?? 0} km²`}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">Active corridor polygons</div>
+          <div className="mt-1 text-[11px] text-slate-600">Active corridor polygons</div>
         </div>
       </div>
 
       {/* Main Grid: Map Preview + Risk Chart */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 rounded-xl bg-[#0b1526] border border-slate-800 p-4 space-y-3">
+        <div className="xl:col-span-2 rounded-xl bg-white border border-slate-200 shadow-sm p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-slate-100">River Surveillance Map Preview (DEMO)</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="text-sm font-semibold text-slate-900">River Surveillance Map Preview (DEMO)</h2>
+              <p className="text-xs text-slate-600">
                 Click any marker to inspect a flagged site or open the full interactive surveillance console.
               </p>
             </div>
             <button
               onClick={() => onNavigate('surveillance')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
+              className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:text-emerald-700"
             >
               Full Map <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
@@ -244,21 +263,21 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
           />
         </div>
 
-        <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4 flex flex-col justify-between">
+        <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4 flex flex-col justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">Risk Distribution</h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <h2 className="text-sm font-semibold text-slate-900">Risk Distribution</h2>
+            <p className="text-xs text-slate-600 mt-0.5">
               Aggregated from active database detection records (heuristic 0–100 index).
             </p>
           </div>
           <div className="h-[230px] mt-4">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={overview?.risk_distribution || []} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="category" tick={{ fill: '#94a3b8', fontSize: 12 }} />
-                <YAxis allowDecimals={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="category" tick={{ fill: '#475569', fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fill: '#475569', fontSize: 12 }} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#0f1d33', borderColor: '#334155', fontSize: '12px' }}
+                  contentStyle={{ backgroundColor: '#ffffff', borderColor: '#cbd5e1', color: '#0f172a', fontSize: '12px' }}
                 />
                 <Bar dataKey="count" radius={[6, 6, 0, 0]}>
                   {(overview?.risk_distribution || []).map((entry) => (
@@ -268,11 +287,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <div className="pt-3 border-t border-slate-800 flex items-center justify-between text-xs">
-            <span className="text-slate-400">Need custom comparison?</span>
+          <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-xs">
+            <span className="text-slate-600">Need custom comparison?</span>
             <button
               onClick={() => onNavigate('analysis')}
-              className="text-cyan-400 hover:text-cyan-300 font-medium inline-flex items-center gap-1"
+              className="text-emerald-700 hover:text-emerald-700 font-medium inline-flex items-center gap-1"
             >
               Launch Satellite Analysis <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
@@ -282,12 +301,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
 
       {/* Recent Detections & Triage Log */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 rounded-xl bg-[#0b1526] border border-slate-800 p-4">
+        <div className="xl:col-span-2 rounded-xl bg-white border border-slate-200 shadow-sm p-4">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-slate-100">Recent Suspicious Change Detections</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Recent Suspicious Change Detections</h2>
             <button
               onClick={() => onNavigate('reports')}
-              className="text-xs text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1"
+              className="text-xs text-emerald-700 hover:text-emerald-700 inline-flex items-center gap-1"
             >
               View All Reports <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
@@ -295,7 +314,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-800 text-slate-400">
+                <tr className="border-b border-slate-200 text-slate-600">
                   <th className="py-2 pr-3 font-medium">ID & Location</th>
                   <th className="py-2 pr-3 font-medium">River</th>
                   <th className="py-2 pr-3 font-medium">Risk</th>
@@ -303,18 +322,25 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
                   <th className="py-2 font-medium">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-slate-200">
                 {(overview?.recent_detections || []).map((d) => (
                   <tr
                     key={d.id}
                     onClick={() => onSelectDetectionForReport(d)}
-                    className="hover:bg-slate-800/40 cursor-pointer transition-colors"
+                    className="hover:bg-slate-100 cursor-pointer transition-colors"
                   >
                     <td className="py-2.5 pr-3">
-                      <div className="font-mono text-cyan-300">{d.detection_code}</div>
-                      <div className="text-slate-200 font-medium">{d.location_name}</div>
+                      <div className="font-mono text-emerald-700">{d.detection_code}</div>
+                      <div className="text-slate-800 font-medium">{d.location_name}</div>
+                      <div className="mt-1">
+                        <MapFocusButton
+                          target={mapTargetFromDetection(d)}
+                          onViewOnMap={onViewOnMap}
+                          label="Locate"
+                        />
+                      </div>
                     </td>
-                    <td className="py-2.5 pr-3 text-slate-300">{d.river_name}</td>
+                    <td className="py-2.5 pr-3 text-slate-700">{d.river_name}</td>
                     <td className="py-2.5 pr-3">
                       <RiskBadge category={d.risk_category} score={d.risk_score} />
                     </td>
@@ -328,7 +354,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
                 ))}
                 {overview && overview.recent_detections.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-400">
+                    <td colSpan={5} className="py-6 text-center text-slate-600">
                       No detections match the active filter criteria.
                     </td>
                   </tr>
@@ -338,17 +364,17 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate, onSelect
           </div>
         </div>
 
-        <div className="rounded-xl bg-[#0b1526] border border-slate-800 p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-100">Recent Inspection Activity</h2>
+        <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4 space-y-3">
+          <h2 className="text-sm font-semibold text-slate-900">Recent Inspection Activity</h2>
           <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1">
             {(overview?.recent_logs || []).map((log) => (
-              <div key={log.id} className="p-3 rounded-lg bg-[#07101f] border border-slate-800/80 text-xs space-y-1">
+              <div key={log.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-cyan-300">{log.detection_code}</span>
+                  <span className="font-mono text-emerald-700">{log.detection_code}</span>
                   <StatusBadge status={log.new_status} />
                 </div>
-                <div className="text-slate-200 font-medium">{log.location_name}</div>
-                <div className="text-slate-400">{log.notes}</div>
+                <div className="text-slate-800 font-medium">{log.location_name}</div>
+                <div className="text-slate-600">{log.notes}</div>
                 <div className="text-[11px] text-slate-500">
                   {log.reviewer_role} · {new Date(log.created_at).toLocaleString()}
                 </div>

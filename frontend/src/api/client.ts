@@ -1,4 +1,9 @@
 import type {
+  AlertCreateRequest,
+  AlertNotification,
+  AlertRecipient,
+  AppSettings,
+  AppSettingsUpdate,
   CompareAnalysisResponse,
   DetectionRecord,
   EnvironmentalMetric,
@@ -21,6 +26,13 @@ export function mediaUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
+export function adminHeaders(token?: string, actor?: string): Record<string, string> {
+  return {
+    ...(token && token.trim() ? { 'X-Admin-Token': token.trim() } : {}),
+    ...(actor && actor.trim() ? { 'X-Admin-Actor': actor.trim() } : {}),
+  };
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${url}`, init);
   if (!res.ok) {
@@ -33,6 +45,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     }
     throw new Error(detail);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
@@ -152,5 +165,86 @@ export const api = {
   resetDemo: () =>
     requestJson<{ status: string; message: string }>('/api/demo/reset', {
       method: 'POST',
+    }),
+
+  getSettings: () => requestJson<AppSettings>('/api/settings'),
+
+  saveSettings: (payload: AppSettingsUpdate, adminToken?: string, actor?: string) =>
+    requestJson<AppSettings>('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...adminHeaders(adminToken, actor) },
+      body: JSON.stringify(payload),
+    }),
+
+  resetSettings: (adminToken?: string, actor?: string) =>
+    requestJson<AppSettings>('/api/settings/reset', {
+      method: 'POST',
+      headers: adminHeaders(adminToken, actor),
+    }),
+
+  getRecipients: (adminToken?: string, actor?: string) =>
+    requestJson<AlertRecipient[]>('/api/alerts/recipients', {
+      headers: adminHeaders(adminToken, actor),
+    }),
+
+  createRecipient: (
+    payload: {
+      display_name: string;
+      role: string;
+      channel: 'sms' | 'email';
+      phone_number?: string;
+      email?: string;
+      district?: string;
+    },
+    adminToken?: string,
+    actor?: string
+  ) =>
+    requestJson<AlertRecipient>('/api/alerts/recipients', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...adminHeaders(adminToken, actor) },
+      body: JSON.stringify(payload),
+    }),
+
+  setRecipientActive: (id: number, isActive: boolean, adminToken?: string, actor?: string) =>
+    requestJson<AlertRecipient>(`/api/alerts/recipients/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...adminHeaders(adminToken, actor) },
+      body: JSON.stringify({ is_active: isActive }),
+    }),
+
+  deleteRecipient: (id: number, adminToken?: string, actor?: string) =>
+    requestJson<void>(`/api/alerts/recipients/${id}`, {
+      method: 'DELETE',
+      headers: adminHeaders(adminToken, actor),
+    }),
+
+  getAlerts: (adminToken?: string, actor?: string) =>
+    requestJson<AlertNotification[]>('/api/alerts', {
+      headers: adminHeaders(adminToken, actor),
+    }),
+
+  createAlert: (payload: AlertCreateRequest, adminToken?: string, actor?: string) =>
+    requestJson<AlertNotification>('/api/alerts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...adminHeaders(adminToken, actor) },
+      body: JSON.stringify(payload),
+    }),
+
+  approveAlert: (
+    id: number,
+    payload: { approved_by: string; note?: string },
+    adminToken?: string,
+    actor?: string
+  ) =>
+    requestJson<AlertNotification>(`/api/alerts/${id}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...adminHeaders(adminToken, actor) },
+      body: JSON.stringify(payload),
+    }),
+
+  cancelAlert: (id: number, adminToken?: string, actor?: string) =>
+    requestJson<AlertNotification>(`/api/alerts/${id}/cancel`, {
+      method: 'POST',
+      headers: adminHeaders(adminToken, actor),
     }),
 };

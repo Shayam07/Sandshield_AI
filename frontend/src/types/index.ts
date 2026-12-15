@@ -1,3 +1,22 @@
+export interface MapFocusTarget {
+  key: string;
+  source: 'detection' | 'alert' | 'river_stretch' | 'mining_zone' | 'custom';
+  sourceId?: number | null;
+  latitude: number;
+  longitude: number;
+  label: string;
+  location: string;
+  district: string;
+  river?: string | null;
+  landmark?: string | null;
+  riskScore?: number | null;
+  severity?: RiskCategory | null;
+  detectionDate?: string | null;
+  alertStatus?: string | null;
+  note?: string | null;
+  zoom?: number;
+}
+
 export type NavSection =
   | 'overview'
   | 'surveillance'
@@ -6,7 +25,9 @@ export type NavSection =
   | 'zones'
   | 'environmental'
   | 'evidence'
-  | 'settings';
+  | 'alerts'
+  | 'settings'
+  | 'about';
 
 export type RiskCategory = 'low' | 'medium' | 'high' | 'critical';
 
@@ -228,6 +249,115 @@ export interface OverviewData {
   }[];
   available_rivers: string[];
   available_districts: string[];
+}
+
+export interface ProfileSettings {
+  display_name: string;
+  role: string;
+  district: string;
+  contact_email: string;
+}
+
+export interface NotificationPreferences {
+  sms_enabled: boolean;
+  email_enabled: boolean;
+  severity_threshold: RiskCategory;
+  include_evidence_link: boolean;
+}
+
+export interface AlertThresholds {
+  medium_min: number;
+  high_min: number;
+  critical_min: number;
+}
+
+export interface RegionSettings {
+  state: 'Tamil Nadu';
+  default_district: string;
+  monitored_districts: string[];
+  map_center_lat: number;
+  map_center_lng: number;
+  map_zoom: number;
+}
+
+export interface NotificationIntegrationStatus {
+  sms: { provider: string; configured: boolean; missing_env: string[] };
+  email: { provider: string; configured: boolean; missing_env: string[] };
+  admin_token_required: boolean;
+  management_available: boolean;
+}
+
+export interface AppSettingsUpdate {
+  profile: ProfileSettings;
+  notification_preferences: NotificationPreferences;
+  alert_thresholds: AlertThresholds;
+  region: RegionSettings;
+}
+
+export interface AppSettings {
+  profile: ProfileSettings;
+  notification_preferences: NotificationPreferences;
+  alert_thresholds: AlertThresholds;
+  region: RegionSettings;
+  demo_mode: boolean;
+  app_env: string;
+  integration_status: NotificationIntegrationStatus;
+  requires_admin_token: boolean;
+  updated_at: string | null;
+}
+
+export interface AlertRecipient {
+  id: number;
+  recipient_code: string;
+  display_name: string;
+  role: string;
+  channel: 'sms' | 'email';
+  phone_number: string | null;
+  email: string | null;
+  district: string | null;
+  is_active: boolean;
+  is_demo: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationDelivery {
+  id: number;
+  channel: 'sms' | 'email';
+  recipient_label: string;
+  delivery_status: string;
+  provider_detail: string;
+  provider_reference: string | null;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface AlertCreateRequest {
+  detection_id: number;
+  severity?: RiskCategory;
+  note?: string;
+}
+
+export interface AlertNotification {
+  id: number;
+  alert_code: string;
+  detection_id: number | null;
+  district: string;
+  latitude: number;
+  longitude: number;
+  severity: RiskCategory;
+  risk_score: number;
+  detection_date: string;
+  evidence_url: string;
+  summary: string;
+  approval_status: 'pending_approval' | 'approved' | 'cancelled';
+  approved_by: string | null;
+  approved_at: string | null;
+  created_by: string;
+  is_demo: boolean;
+  created_at: string;
+  updated_at: string;
+  deliveries: NotificationDelivery[];
 }
 
 export interface CompareAnalysisResponse {

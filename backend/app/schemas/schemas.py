@@ -1,6 +1,9 @@
+import re
 from datetime import datetime
-from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, Field, model_validator, field_validator
+
+from app.core.config import settings
 
 
 class RiverStretchOut(BaseModel):
@@ -217,3 +220,178 @@ class OverviewResponse(BaseModel):
     recent_logs: List[Dict[str, Any]]
     available_rivers: List[str]
     available_districts: List[str]
+
+
+# --- Settings ---------------------------------------------------------------
+
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+PHONE_PATTERN = r"^\+[1-9]\d{7,14}$"
+
+
+class ProfileSettings(BaseModel):
+    display_name: str = Field(min_length=2, max_length=120)
+    role: str = Field(min_length=2, max_length=120)
+    district: str = Field(min_length=2, max_length=120)
+    contact_email: str = Field(default="", max_length=255)
+
+    @field_validator("contact_email")
+    @classmethod
+    def validate_contact_email(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(EMAIL_PATTERN, value):
+            raise ValueError("Enter a valid contact email or leave it blank.")
+        return value
+
+    @field_validator("district")
+    @classmethod
+    def validate_district(cls, value: str) -> str:
+        if value.strip() not in settings.clean_demo_districts:
+            raise ValueError("Select a Tamil Nadu district.")
+        return value.strip()
+
+
+class NotificationPreferences(BaseModel):
+    sms_enabled: bool
+    email_enabled: bool
+    severity_threshold: Literal["low", "medium", "high", "critical"]
+    include_evidence_link: bool = True
+
+    @model_validator(mode="after")
+    def at_least_one_channel(self) -> "NotificationPreferences":
+        if not self.sms_enabled and not self.email_enabled:
+            raise ValueError("Enable at least one notification channel.")
+        return self
+
+
+class AlertThresholds(BaseModel):
+    medium_min: float = Field(ge=0, le=100)
+    high_min: float = Field(ge=0, le=100)
+    critical_min: float = Field(ge=0, le=100)
+
+    @model_validator(mode="after")
+    def ordered_thresholds(self) -> "AlertThresholds":
+        if not (self.medium_min < self.high_min < self.critical_min):
+            raise ValueError("Thresholds must increase: medium < high < critical.")
+        return self
+
+
+class RegionSettings(BaseModel):
+    state: Literal["Tamil Nadu"] = "Tamil Nadu"
+    default_district: str
+    monitored_districts: List[str] = Field(min_length=1)
+    map_center_lat: float = Field(ge=8.0, le=13.5)
+    map_center_lng: float = Field(ge=75.5, le=80.5)
+    map_zoom: int = Field(ge=5, le=12)
+
+    @model_validator(mode="after")
+    def validate_districts(self) -> "RegionSettings":
+        allowed = set(settings.clean_demo_districts)
+        if self.default_district not in allowed:
+            raise ValueError("Default district must be in Tamil Nadu.")
+        if any(d not in allowed for d in self.monitored_districts):
+            raise ValueError("All monitored districts must be in Tamil Nadu.")
+        if self.default_district not in self.monitored_districts:
+            raise ValueError("Default district must also be a monitored district.")
+        return self
+
+
+class AppSettingsUpdate(BaseModel):
+    profile: ProfileSettings
+    notification_preferences: NotificationPreferences
+    alert_thresholds: AlertThresholds
+    region: RegionSettings
+
+
+class AppSettingsOut(AppSettingsUpdate):
+    demo_mode: bool
+    app_env: str
+    integration_status: Dict[str, Any]
+    requires_admin_token: bool
+    updated_at: Optional[datetime] = None
+
+
+# --- Alert notifications ----------------------------------------------------
+
+class RecipientCreate(BaseModel):
+    display_name: str = Field(min_length=2, max_length=160)
+    role: str = Field(min_length=2, max_length=120)
+    channel: Literal["sms", "email"]
+    phone_number: Optional[str] = None
+    email: Optional[str] = None
+    district: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validate_channel_details(self) -> "RecipientCreate":
+        if self.channel == "sms":
+            if not self.phone_number or not re.fullmatch(PHONE_PATTERN, self.phone_number.strip()):
+                raise ValueError("SMS recipients need an E.164 phone number, e.g. +919876543210.")
+        else:
+            if not self.email or not re.fullmatch(EMAIL_PATTERN, self.email.strip()):
+                raise ValueError("Email recipients need a valid email address.")
+        if self.district is not None and self.district.strip() not in settings.clean_demo_districts:
+            raise ValueError("Recipient district must be in Tamil Nadu or left blank.")
+        return self
+
+
+class RecipientUpdate(BaseModel):
+    is_active: Optional[bool] = None
+    display_name: Optional[str] = Field(default=None, min_length=2, max_length=160)
+
+
+class RecipientOut(BaseModel):
+    id: int
+    recipient_code: str
+    display_name: str
+    role: str
+    channel: str
+    phone_number: Optional[str] = None
+    email: Optional[str] = None
+    district: Optional[str] = None
+    is_active: bool
+    is_demo: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class DeliveryOut(BaseModel):
+    id: int
+    channel: str
+    recipient_label: str
+    delivery_status: str
+    provider_detail: str
+    provider_reference: Optional[str] = None
+    sent_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class AlertCreateRequest(BaseModel):
+    detection_id: int
+    severity: Optional[Literal["low", "medium", "high", "critical"]] = None
+    note: str = Field(default="", max_length=500)
+
+
+class ApprovalRequest(BaseModel):
+    approved_by: str = Field(min_length=3, max_length=120)
+    note: str = Field(default="", max_length=500)
+
+
+class AlertOut(BaseModel):
+    id: int
+    alert_code: str
+    detection_id: Optional[int] = None
+    district: str
+    latitude: float
+    longitude: float
+    severity: str
+    risk_score: float
+    detection_date: str
+    evidence_url: str
+    summary: str
+    approval_status: str
+    approved_by: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    created_by: str
+    is_demo: bool
+    created_at: datetime
+    updated_at: datetime
+    deliveries: List[DeliveryOut] = []

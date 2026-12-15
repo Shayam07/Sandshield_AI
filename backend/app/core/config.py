@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List
+from typing import Any, Dict, List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -37,6 +37,54 @@ class Settings(BaseSettings):
         "All findings require verification by authorized personnel."
     )
 
+    # Demonstration scope is fixed to Tamil Nadu. These values are not secrets and
+    # are exposed to the UI so the map and settings forms stay consistent.
+    DEMO_STATE: str = "Tamil Nadu"
+    DEMO_DEFAULT_DISTRICT: str = "Erode"
+    DEMO_MAP_CENTER_LAT: float = 11.4
+    DEMO_MAP_CENTER_LNG: float = 78.6
+    DEMO_MAP_ZOOM: int = 7
+    DEMO_DISTRICTS: List[str] = [
+        "Chengalpattu",
+        "Coimbatore",
+        "Dindigul",
+        "Erode",
+        "Karur",
+        "Krishnagiri",
+        "Madurai",
+        "Namakkal",
+        "Nilgiris",
+        "Salem",
+        "Sivaganga",
+        "Thanjavur",
+        "Theni",
+        "Tirunelveli",
+        "Tiruppur",
+        "Trichy",
+    ]
+
+    # Notification administration. In production a token must be supplied in the
+    # X-Admin-Token header. No token is bundled with the project.
+    NOTIFICATIONS_ADMIN_TOKEN: str = ""
+    NOTIFICATION_BASE_URL: str = ""
+
+    # SMS provider: Twilio via HTTPS (httpx). Credentials are read only from env.
+    SMS_PROVIDER: str = "disabled"  # disabled | twilio
+    TWILIO_ACCOUNT_SID: str = ""
+    TWILIO_AUTH_TOKEN: str = ""
+    TWILIO_FROM_NUMBER: str = ""
+
+    # Email provider: SMTP via Python standard library. Credentials are env-only.
+    EMAIL_PROVIDER: str = "disabled"  # disabled | smtp
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_USE_TLS: bool = True
+
+    DEMO_NOTIFICATION_TEXT: str = "Demo notification – not sent"
+
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR.parent / ".env"),
         env_file_encoding="utf-8",
@@ -70,6 +118,58 @@ class Settings(BaseSettings):
     @property
     def sentinel_configured(self) -> bool:
         return bool(self.sentinel_client_id and self.sentinel_client_secret)
+
+    @property
+    def clean_demo_districts(self) -> List[str]:
+        return sorted({d.strip() for d in self.DEMO_DISTRICTS if d.strip()})
+
+    @property
+    def sms_configured(self) -> bool:
+        return self.SMS_PROVIDER.lower() == "twilio" and bool(
+            self.TWILIO_ACCOUNT_SID and self.TWILIO_AUTH_TOKEN and self.TWILIO_FROM_NUMBER
+        )
+
+    @property
+    def email_configured(self) -> bool:
+        return self.EMAIL_PROVIDER.lower() == "smtp" and bool(
+            self.SMTP_HOST and self.SMTP_FROM_EMAIL and self.SMTP_PORT > 0
+        )
+
+    def notification_integration_status(self) -> Dict[str, Any]:
+        """Provider names and missing env-var names only; never return secret values."""
+        sms_missing: List[str] = []
+        if self.SMS_PROVIDER.lower() == "twilio":
+            for name, value in (
+                ("TWILIO_ACCOUNT_SID", self.TWILIO_ACCOUNT_SID),
+                ("TWILIO_AUTH_TOKEN", self.TWILIO_AUTH_TOKEN),
+                ("TWILIO_FROM_NUMBER", self.TWILIO_FROM_NUMBER),
+            ):
+                if not value:
+                    sms_missing.append(name)
+
+        email_missing: List[str] = []
+        if self.EMAIL_PROVIDER.lower() == "smtp":
+            for name, value in (
+                ("SMTP_HOST", self.SMTP_HOST),
+                ("SMTP_FROM_EMAIL", self.SMTP_FROM_EMAIL),
+            ):
+                if not value:
+                    email_missing.append(name)
+
+        return {
+            "sms": {
+                "provider": self.SMS_PROVIDER,
+                "configured": self.sms_configured,
+                "missing_env": sms_missing,
+            },
+            "email": {
+                "provider": self.EMAIL_PROVIDER,
+                "configured": self.email_configured,
+                "missing_env": email_missing,
+            },
+            "admin_token_required": (not self.DEMO_MODE) and bool(self.NOTIFICATIONS_ADMIN_TOKEN),
+            "management_available": self.DEMO_MODE or bool(self.NOTIFICATIONS_ADMIN_TOKEN),
+        }
 
 
 settings = Settings()

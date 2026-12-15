@@ -8,7 +8,13 @@
    - Seasonal water-level drawdown, monsoon sediment bar migration, and agricultural floodplain changes can create spectral shifts resembling exposed sand disturbance.
 4. **Incomplete Permission Registries**:
    - A detection classified as `Outside available approved boundaries` only reflects comparison against GeoJSON polygons currently loaded in the system—it does not establish illegality on its own.
-5. **No Live Satellite API Ingestion**:
-   - Copernicus Sentinel Hub and Google Earth Engine credentials are intentionally not required or bundled; operators upload imagery directly or rely on Demo Mode.
+5. **Optional Live Satellite Acquisition**:
+   - Public Copernicus Sentinel-2 L2A scenes on AWS Open Data can be read without credentials. Optional Copernicus Data Space credentials enable provider-side rendering. Google Earth Engine credentials are not required or bundled; operators may also upload their own imagery.
 6. **Tile Availability Offline**:
    - Map vector overlays (stretches, zones, markers) render from the local backend, while basemap tiles require internet access to the Esri tile service. The map offers Esri World Imagery (satellite) and Esri Dark Gray Canvas, and needs no API key.
+7. **Demo Notification Simulation**:
+   - All seeded Tamil Nadu alerts and their delivery records are synthetic. Demo mode never calls SMS/email providers and labels every record `demo_not_sent` / “Demo notification – not sent”.
+8. **Provider Acceptance Is Not Delivery Confirmation**:
+   - In production, configured Twilio/SMTP adapters record provider acceptance only. Inbox or handset delivery and receipt by any authority are not verified by this prototype.
+9. **Minimal Administration Model**:
+   - There is no full authentication/role system. Notification management is gated by an optional `X-Admin-Token` header in production; demo mode intentionally permits local evaluation. Profile settings are operator preferences, not an identity provider.

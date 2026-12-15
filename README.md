@@ -20,6 +20,9 @@ SandShield AI is an environmental intelligence prototype designed to assist envi
 8. **Environmental Impact Monitoring**: Multi-month trajectories of remotely observed indicators (exposed sand area, channel shift, bank erosion index, turbidity proxy, riparian vegetation loss proxy).
 9. **Demonstration Mode**: Self-contained demo dataset with synthetic multi-temporal river corridor imagery and synthetic permission polygons so judges can evaluate every workflow with zero external API keys.
 10. **Live Sentinel-2 Acquisition (Optional)**: With Copernicus Data Space keys, download a real Sentinel-2 L2A before/after pair for a monitored stretch and run the same pipeline on it. See [docs/DATA_KEYS.md](docs/DATA_KEYS.md).
+11. **Tamil Nadu Demo Scope**: All preloaded stretches, imagery, districts, indicators, permission polygons, and alerts are synthetic Tamil Nadu demonstration records — never verified incidents.
+12. **Review-Gated Alerts**: Draft SMS/email alerts from detections, require explicit administrator approval, manage recipients, and inspect delivery history. Demo notifications are always labelled “Demo notification – not sent”; production providers are configured only through environment variables.
+13. **Functional Settings & Factual About**: Persist operator profile, channel preferences, thresholds, Tamil Nadu region configuration, and save/reset actions; the About page documents the real method, data provenance, workflow, and limitations.
 
 ---
 
@@ -28,6 +31,7 @@ SandShield AI is an environmental intelligence prototype designed to assist envi
 - **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, React-Leaflet / Leaflet, Recharts, Lucide Icons
 - **Backend**: Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0, SQLite (or PostgreSQL/PostGIS via `DATABASE_URL`)
 - **Geospatial & CV**: OpenCV (`opencv-python-headless`), NumPy, Pillow, Shapely, GeoPandas, ReportLab
+- **Notifications**: Optional Twilio SMS / SMTP email adapters configured through environment variables; no provider credentials or government addresses are bundled
 
 ---
 

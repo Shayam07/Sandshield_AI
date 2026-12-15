@@ -6,7 +6,7 @@ SandShield AI prioritizes transparency and never fabricates official government 
 - **Source**: Deterministic synthetic RGB river-corridor imagery generated locally by `backend/app/services/demo_seed.py`.
 - **Modeled Specification**: Modeled after Copernicus Sentinel-2 Level-2A optical RGB composites (10 m nominal ground sampling distance, 640×480 px scenes representing ~6.4 km × 4.8 km corridor tiles).
 - **License**: Generated project assets (MIT/open demonstration sample).
-- **Spatial Coverage**: Four demonstration river stretches across representative Indian river basins (Son River / Bhojpur, Yamuna River / Baghpat, Narmada River / Narmadapuram, Chambal River / Dholpur) — explicitly labelled `(DEMO)`.
+- **Spatial Coverage**: Four demonstration river stretches in Tamil Nadu, India (Kaveri River / Erode, Kaveri River / Karur, Vaigai River / Madurai, Tamiraparani River / Tirunelveli) — explicitly labelled `SYNTHETIC DEMO`. These coordinates are plausible demo locations, not real incident reports.
 - **Temporal Coverage**: Synthetic bi-temporal windows (January 2026 to March 2026) and multi-month indicator series (November 2025 to March 2026).
 - **Limitations**: Synthetic imagery simulates channel geometry, sandbars, excavation scars, and haul tracks for offline/API-free demonstration. It does not depict live real-world extraction incidents.
 

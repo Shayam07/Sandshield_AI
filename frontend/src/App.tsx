@@ -2,15 +2,17 @@ import { useEffect, useState } from 'react';
 import { api } from './api/client';
 import { GuidedDemoModal } from './components/GuidedDemoModal';
 import { Layout } from './components/Layout';
+import { AboutPage } from './pages/AboutPage';
+import { AlertsPage } from './pages/AlertsPage';
 import { DetectionReportsPage } from './pages/DetectionReportsPage';
 import { EnvironmentalPage } from './pages/EnvironmentalPage';
 import { EvidenceCentrePage } from './pages/EvidenceCentrePage';
 import { MiningZonesPage } from './pages/MiningZonesPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SatelliteAnalysisPage } from './pages/SatelliteAnalysisPage';
-import { SettingsAboutPage } from './pages/SettingsAboutPage';
+import { SettingsPage } from './pages/SettingsAboutPage';
 import { SurveillancePage } from './pages/SurveillancePage';
-import type { DetectionRecord, NavSection } from './types';
+import type { DetectionRecord, MapFocusTarget, NavSection } from './types';
 
 export function App() {
   const [activeNav, setActiveNav] = useState<NavSection>('overview');
@@ -18,6 +20,7 @@ export function App() {
   const [backendHealthy, setBackendHealthy] = useState(false);
   const [demoTourOpen, setDemoTourOpen] = useState(false);
   const [selectedDetection, setSelectedDetection] = useState<DetectionRecord | null>(null);
+  const [mapFocusTarget, setMapFocusTarget] = useState<MapFocusTarget | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
 
   useEffect(() => {
@@ -35,11 +38,23 @@ export function App() {
     setActiveNav('reports');
   };
 
+  const openRecordOnMap = (target: MapFocusTarget) => {
+    setMapFocusTarget(target);
+    setActiveNav('surveillance');
+  };
+
+  const clearMapFocus = () => setMapFocusTarget(null);
+
+  const selectNav = (nav: NavSection) => {
+    setMapFocusTarget(null);
+    setActiveNav(nav);
+  };
+
   return (
     <>
       <Layout
         activeNav={activeNav}
-        onSelectNav={setActiveNav}
+        onSelectNav={selectNav}
         demoMode={demoMode}
         backendHealthy={backendHealthy}
         onOpenDemoTour={() => setDemoTourOpen(true)}
@@ -47,43 +62,60 @@ export function App() {
         {activeNav === 'overview' && (
           <OverviewPage
             key={`ov-${refreshToken}`}
-            onNavigate={setActiveNav}
+            onNavigate={selectNav}
             onSelectDetectionForReport={openReportForDetection}
+            onViewOnMap={openRecordOnMap}
           />
         )}
         {activeNav === 'surveillance' && (
           <SurveillancePage
             key={`sv-${refreshToken}`}
-            onNavigate={setActiveNav}
+            onNavigate={selectNav}
             onSelectDetectionForReport={openReportForDetection}
+            onViewOnMap={openRecordOnMap}
+            mapFocusTarget={mapFocusTarget}
+            onClearMapFocus={clearMapFocus}
           />
         )}
         {activeNav === 'analysis' && (
-          <SatelliteAnalysisPage onOpenDetectionReport={openReportForDetection} />
+          <SatelliteAnalysisPage
+            onOpenDetectionReport={openReportForDetection}
+            onViewOnMap={openRecordOnMap}
+          />
         )}
         {activeNav === 'reports' && (
           <DetectionReportsPage
             key={`rp-${refreshToken}`}
             initialSelectedDetection={selectedDetection}
+            onViewOnMap={openRecordOnMap}
           />
         )}
-        {activeNav === 'zones' && <MiningZonesPage key={`mz-${refreshToken}`} />}
-        {activeNav === 'environmental' && <EnvironmentalPage key={`en-${refreshToken}`} />}
+        {activeNav === 'zones' && (
+          <MiningZonesPage key={`mz-${refreshToken}`} onViewOnMap={openRecordOnMap} />
+        )}
+        {activeNav === 'environmental' && (
+          <EnvironmentalPage key={`en-${refreshToken}`} onViewOnMap={openRecordOnMap} />
+        )}
         {activeNav === 'evidence' && (
           <EvidenceCentrePage
             key={`ev-${refreshToken}`}
             initialSelectedDetection={selectedDetection}
+            onViewOnMap={openRecordOnMap}
           />
         )}
-        {activeNav === 'settings' && (
-          <SettingsAboutPage onDemoReset={() => setRefreshToken((n) => n + 1)} />
+        {activeNav === 'alerts' && (
+          <AlertsPage key={`al-${refreshToken}`} onViewOnMap={openRecordOnMap} />
         )}
+        {activeNav === 'settings' && (
+          <SettingsPage key={`se-${refreshToken}`} onDemoReset={() => setRefreshToken((n) => n + 1)} />
+        )}
+        {activeNav === 'about' && <AboutPage />}
       </Layout>
 
       <GuidedDemoModal
         open={demoTourOpen}
         onClose={() => setDemoTourOpen(false)}
-        onNavigate={setActiveNav}
+        onNavigate={selectNav}
       />
     </>
   );

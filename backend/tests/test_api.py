@@ -41,13 +41,15 @@ async def _run_all_checks():
         assert data["suspicious_detections_count"] >= 4
         assert "authorized personnel" in data["disclaimer"].lower()
 
-        ov_filtered = await client.get("/api/overview?river=Son%20River")
+        ov_filtered = await client.get("/api/overview?district=Erode")
         assert ov_filtered.status_code == 200
         assert ov_filtered.json()["monitored_stretches_count"] == 1
 
         # 2. Rivers, Observations, Detections, Status Update, Risk Recalculation
         rivers = (await client.get("/api/rivers")).json()
         assert len(rivers) >= 4
+        assert all(r["state"] == "Tamil Nadu" for r in rivers)
+        assert {r["district"] for r in rivers} <= {"Erode", "Karur", "Madurai", "Tirunelveli"}
         obs = (await client.get(f"/api/observations?river_stretch_id={rivers[0]['id']}")).json()
         assert len(obs) >= 2
 
@@ -166,19 +168,19 @@ async def _run_all_checks():
                     "type": "Feature",
                     "properties": {
                         "name": "QA Test Approved Zone",
-                        "river_name": "Son River",
-                        "district": "Bhojpur",
+                        "river_name": "Kaveri River",
+                        "district": "Erode",
                         "permit_status": "approved_demo",
                     },
                     "geometry": {
                         "type": "Polygon",
                         "coordinates": [
                             [
-                                [84.800, 25.600],
-                                [84.810, 25.600],
-                                [84.810, 25.610],
-                                [84.800, 25.610],
-                                [84.800, 25.600],
+                                [77.740, 11.360],
+                                [77.750, 11.360],
+                                [77.750, 11.370],
+                                [77.740, 11.370],
+                                [77.740, 11.360],
                             ]
                         ],
                     },
@@ -194,14 +196,14 @@ async def _run_all_checks():
 
         chk_in = await client.post(
             "/api/mining-zones/check",
-            json={"latitude": 25.605, "longitude": 84.805, "radius_m": 100, "river_name": "Son River"},
+            json={"latitude": 11.365, "longitude": 77.745, "radius_m": 100, "river_name": "Kaveri River"},
         )
         assert chk_in.status_code == 200
         assert chk_in.json()["status"] == "Within an available approved boundary"
 
         chk_out = await client.post(
             "/api/mining-zones/check",
-            json={"latitude": 25.700, "longitude": 84.900, "radius_m": 100, "river_name": "Son River"},
+            json={"latitude": 11.500, "longitude": 77.900, "radius_m": 100, "river_name": "Kaveri River"},
         )
         assert chk_out.status_code == 200
         assert chk_out.json()["status"] == "Outside available approved boundaries"
@@ -215,6 +217,57 @@ async def _run_all_checks():
         env = await client.get("/api/environmental")
         assert env.status_code == 200
         assert len(env.json()) >= 16
+
+        # 6. Settings, recipients and review-gated demo notifications
+        settings_res = await client.get("/api/settings")
+        assert settings_res.status_code == 200
+        settings_body = settings_res.json()
+        assert settings_body["region"]["state"] == "Tamil Nadu"
+        assert settings_body["demo_mode"] is True
+        assert "TWILIO_AUTH_TOKEN" not in json.dumps(settings_body["integration_status"])
+
+        recipients_res = await client.get("/api/alerts/recipients")
+        assert recipients_res.status_code == 200
+        assert len(recipients_res.json()) >= 2
+
+        alerts_res = await client.get("/api/alerts")
+        assert alerts_res.status_code == 200
+        seeded_alerts = alerts_res.json()
+        assert len(seeded_alerts) >= 3
+        assert all(a["is_demo"] for a in seeded_alerts)
+        statuses = [d["delivery_status"] for a in seeded_alerts for d in a["deliveries"]]
+        assert "demo_not_sent" in statuses
+
+        created_alert = await client.post(
+            "/api/alerts",
+            json={"detection_id": det_id, "severity": "critical", "note": "QA review gate check"},
+        )
+        assert created_alert.status_code == 201
+        assert created_alert.json()["approval_status"] == "pending_approval"
+
+        approved = await client.post(
+            f"/api/alerts/{created_alert.json()['id']}/approve",
+            json={"approved_by": "QA Notification Approver", "note": "Approved for demo simulation"},
+        )
+        assert approved.status_code == 200, approved.text
+        assert approved.json()["approval_status"] == "approved"
+        assert approved.json()["approved_by"] == "QA Notification Approver"
+        assert all(d["delivery_status"] == "demo_not_sent" for d in approved.json()["deliveries"])
+
+        valid_payload = {
+            "profile": settings_body["profile"],
+            "notification_preferences": settings_body["notification_preferences"],
+            "alert_thresholds": settings_body["alert_thresholds"],
+            "region": settings_body["region"],
+        }
+        bad_payload = json.loads(json.dumps(valid_payload))
+        bad_payload["profile"]["district"] = "Outside Tamil Nadu"
+        bad_settings = await client.put("/api/settings", json=bad_payload)
+        assert bad_settings.status_code == 422
+
+        reset_settings = await client.post("/api/settings/reset")
+        assert reset_settings.status_code == 200
+        assert reset_settings.json()["region"]["state"] == "Tamil Nadu"
 
         # Reset demo data back to pristine state
         rst = await client.post("/api/demo/reset")
@@ -362,5 +415,5 @@ def test_sentinel_acquire_with_mocked_provider(monkeypatch):
 
 
 def test_unavailable_permission_boundaries():
-    res = verify_location_against_zones(25.5, 84.7, zones=[], radius_m=200)
+    res = verify_location_against_zones(9.5, 78.0, zones=[], radius_m=200)
     assert res["status"] == PERMISSION_UNAVAILABLE

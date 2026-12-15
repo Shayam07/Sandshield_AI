@@ -1,23 +1,38 @@
 import json
+import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.database import get_db
 from app.db.models import (
+    AlertNotification,
+    AlertRecipient,
+    AppSetting,
     DetectionRecord,
     EnvironmentalMetric,
     InspectionLog,
     MiningZone,
+    NotificationDelivery,
     RiverStretch,
     SatelliteObservation,
 )
 from app.schemas.schemas import (
+    AlertCreateRequest,
+    AlertOut,
+    AppSettingsOut,
+    AppSettingsUpdate,
+    ApprovalRequest,
+    DeliveryOut,
+    RecipientCreate,
+    RecipientOut,
+    RecipientUpdate,
     SentinelAcquireRequest,
     SentinelAcquireResponse,
     SentinelSceneInfo,
@@ -38,6 +53,7 @@ from app.schemas.schemas import (
 )
 from app.services.change_detection import BaselineCVChangeDetector
 from app.services.demo_seed import seed_demo_data
+from app.services import notification_service, settings_service
 from app.services.pdf_service import generate_evidence_pdf
 from app.services.permission_service import (
     validate_and_extract_geojson_zones,
@@ -56,6 +72,95 @@ VALID_STATUSES = {
     "Verified by authorized reviewer",
     "Closed",
 }
+
+
+def require_notification_admin(
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: Optional[str] = Header(default=None, alias="X-Admin-Actor"),
+) -> str:
+    """Gate notification management with an env-configured token in production."""
+    actor = (x_admin_actor or "").strip() or "Administrator"
+    if settings.DEMO_MODE:
+        return (x_admin_actor or "").strip() or "Demo Administrator"
+    if not settings.NOTIFICATIONS_ADMIN_TOKEN:
+        raise HTTPException(
+            status_code=503,
+            detail="Notification management is disabled. Set NOTIFICATIONS_ADMIN_TOKEN in the environment.",
+        )
+    supplied = x_admin_token or ""
+    if not secrets.compare_digest(supplied, settings.NOTIFICATIONS_ADMIN_TOKEN):
+        raise HTTPException(status_code=403, detail="Administrator token is missing or invalid.")
+    return actor
+
+
+def _iso_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _recipient_to_out(row: AlertRecipient) -> RecipientOut:
+    return RecipientOut(
+        id=row.id,
+        recipient_code=row.recipient_code,
+        display_name=row.display_name,
+        role=row.role,
+        channel=row.channel,
+        phone_number=row.phone_number,
+        email=row.email,
+        district=row.district,
+        is_active=row.is_active,
+        is_demo=row.is_demo,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def _delivery_to_out(row: NotificationDelivery) -> DeliveryOut:
+    return DeliveryOut(
+        id=row.id,
+        channel=row.channel,
+        recipient_label=row.recipient_label,
+        delivery_status=row.delivery_status,
+        provider_detail=row.provider_detail,
+        provider_reference=row.provider_reference,
+        sent_at=row.sent_at,
+        created_at=row.created_at,
+    )
+
+
+def _alert_to_out(row: AlertNotification) -> AlertOut:
+    return AlertOut(
+        id=row.id,
+        alert_code=row.alert_code,
+        detection_id=row.detection_id,
+        district=row.district,
+        latitude=row.latitude,
+        longitude=row.longitude,
+        severity=row.severity,
+        risk_score=row.risk_score,
+        detection_date=row.detection_date,
+        evidence_url=row.evidence_url,
+        summary=row.summary,
+        approval_status=row.approval_status,
+        approved_by=row.approved_by,
+        approved_at=row.approved_at,
+        created_by=row.created_by,
+        is_demo=row.is_demo,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        deliveries=[_delivery_to_out(d) for d in sorted(row.deliveries, key=lambda x: x.created_at)],
+    )
+
+
+def _settings_to_out(row: AppSetting) -> AppSettingsOut:
+    data = settings_service.settings_to_dict(row)
+    return AppSettingsOut(
+        **data,
+        demo_mode=settings.DEMO_MODE,
+        app_env=settings.APP_ENV,
+        integration_status=settings.notification_integration_status(),
+        requires_admin_token=(not settings.DEMO_MODE) and bool(settings.NOTIFICATIONS_ADMIN_TOKEN),
+        updated_at=row.updated_at,
+    )
 
 
 def _detection_to_out(det: DetectionRecord) -> DetectionOut:
@@ -507,10 +612,10 @@ async def compare_satellite_images(
     after_obs_id: Optional[int] = Form(default=None),
     river_stretch_id: Optional[int] = Form(default=None),
     location_name: str = Form(default="Custom Surveillance Site"),
-    river_name: str = Form(default="Son River"),
-    district: str = Form(default="Bhojpur"),
-    latitude: float = Form(default=25.579),
-    longitude: float = Form(default=84.795),
+    river_name: str = Form(default="Kaveri River"),
+    district: str = Form(default="Erode"),
+    latitude: float = Form(default=11.341),
+    longitude: float = Form(default=77.717),
     before_date: str = Form(default="2026-01-12"),
     after_date: str = Form(default="2026-03-18"),
     gsd_meters: float = Form(default=10.0),
@@ -819,3 +924,249 @@ def list_environmental_metrics(
 def reset_demo_environment(db: Session = Depends(get_db)):
     seed_demo_data(db, settings.storage_path, force=True)
     return {"status": "ok", "message": "Demonstration dataset reset cleanly."}
+
+
+# --- Settings ----------------------------------------------------------------
+
+@router.get("/api/settings", response_model=AppSettingsOut)
+def get_app_settings(db: Session = Depends(get_db)):
+    return _settings_to_out(settings_service.get_or_create_settings(db))
+
+
+@router.put("/api/settings", response_model=AppSettingsOut)
+def update_app_settings(
+    payload: AppSettingsUpdate,
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    row = settings_service.save_settings(db, payload.model_dump())
+    return _settings_to_out(row)
+
+
+@router.post("/api/settings/reset", response_model=AppSettingsOut)
+def reset_app_settings(
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    row = settings_service.reset_settings(db)
+    return _settings_to_out(row)
+
+
+# --- Alert notifications -----------------------------------------------------
+
+@router.get("/api/alerts/recipients", response_model=List[RecipientOut])
+def list_notification_recipients(
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    rows = db.query(AlertRecipient).order_by(AlertRecipient.id.asc()).all()
+    return [_recipient_to_out(r) for r in rows]
+
+
+@router.post("/api/alerts/recipients", response_model=RecipientOut, status_code=201)
+def create_notification_recipient(
+    payload: RecipientCreate,
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    row = AlertRecipient(
+        recipient_code=f"RC-{uuid.uuid4().hex[:6].upper()}",
+        display_name=payload.display_name.strip(),
+        role=payload.role.strip(),
+        channel=payload.channel,
+        phone_number=payload.phone_number.strip() if payload.phone_number else None,
+        email=payload.email.strip() if payload.email else None,
+        district=(payload.district or "").strip() or None,
+        is_active=True,
+        is_demo=settings.DEMO_MODE,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _recipient_to_out(row)
+
+
+@router.patch("/api/alerts/recipients/{recipient_id}", response_model=RecipientOut)
+def update_notification_recipient(
+    recipient_id: int,
+    payload: RecipientUpdate,
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    row = db.query(AlertRecipient).filter(AlertRecipient.id == recipient_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Notification recipient not found.")
+    if payload.is_active is not None:
+        row.is_active = payload.is_active
+    if payload.display_name is not None:
+        row.display_name = payload.display_name.strip()
+    db.commit()
+    db.refresh(row)
+    return _recipient_to_out(row)
+
+
+@router.delete("/api/alerts/recipients/{recipient_id}", status_code=204)
+def delete_notification_recipient(
+    recipient_id: int,
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    row = db.query(AlertRecipient).filter(AlertRecipient.id == recipient_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Notification recipient not found.")
+    db.query(NotificationDelivery).filter(NotificationDelivery.recipient_id == recipient_id).update(
+        {NotificationDelivery.recipient_id: None}
+    )
+    db.delete(row)
+    db.commit()
+    return None
+
+
+@router.get("/api/alerts", response_model=List[AlertOut])
+def list_alerts(
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    rows = db.query(AlertNotification).order_by(AlertNotification.created_at.desc()).all()
+    return [_alert_to_out(r) for r in rows]
+
+
+@router.post("/api/alerts", response_model=AlertOut, status_code=201)
+def create_alert_from_detection(
+    payload: AlertCreateRequest,
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    det = db.query(DetectionRecord).filter(DetectionRecord.id == payload.detection_id).first()
+    if not det:
+        raise HTTPException(status_code=404, detail="Detection record not found.")
+
+    existing = (
+        db.query(AlertNotification)
+        .filter(
+            AlertNotification.detection_id == det.id,
+            AlertNotification.approval_status == "pending_approval",
+        )
+        .first()
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail="A pending alert already exists for this detection.")
+
+    prefs = settings_service.settings_to_dict(settings_service.get_or_create_settings(db))
+    severity = payload.severity or settings_service.severity_from_score(det.risk_score, prefs["alert_thresholds"])
+    prefix = "[SYNTHETIC DEMO RECORD — NOT A VERIFIED INCIDENT] " if (det.is_demo or settings.DEMO_MODE) else ""
+    summary = (
+        f"{prefix}Potentially suspicious change flagged for review. "
+        f"Risk score {det.risk_score:.1f}/100; {det.change_area_m2 / 10000.0:.2f} ha changed."
+    )
+    if payload.note.strip():
+        summary = f"{summary} Reviewer note: {payload.note.strip()}"
+
+    row = AlertNotification(
+        alert_code=f"ALT-{datetime.now(timezone.utc):%Y%m%d}-{uuid.uuid4().hex[:6].upper()}",
+        detection_id=det.id,
+        district=det.district,
+        latitude=det.latitude,
+        longitude=det.longitude,
+        severity=severity,
+        risk_score=det.risk_score,
+        detection_date=det.after_date,
+        evidence_url=f"/api/evidence/{det.id}/pdf",
+        summary=summary.strip(),
+        approval_status="pending_approval",
+        created_by=actor,
+        is_demo=bool(det.is_demo or settings.DEMO_MODE),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _alert_to_out(row)
+
+
+@router.post("/api/alerts/{alert_id}/approve", response_model=AlertOut)
+def approve_alert(
+    alert_id: int,
+    payload: ApprovalRequest,
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    row = db.query(AlertNotification).filter(AlertNotification.id == alert_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Alert not found.")
+    if row.approval_status != "pending_approval":
+        raise HTTPException(status_code=409, detail="Only pending alerts can be approved.")
+
+    prefs = settings_service.settings_to_dict(settings_service.get_or_create_settings(db))["notification_preferences"]
+    severity_rank = settings_service.SEVERITY_ORDER[row.severity]
+    threshold_rank = settings_service.SEVERITY_ORDER[prefs["severity_threshold"]]
+    if severity_rank < threshold_rank:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Alert severity is below the configured {prefs['severity_threshold']} threshold.",
+        )
+
+    enabled_channels = [
+        channel
+        for channel, enabled in (("sms", prefs["sms_enabled"]), ("email", prefs["email_enabled"]))
+        if enabled
+    ]
+    if not enabled_channels:
+        raise HTTPException(status_code=400, detail="Enable SMS or email in Settings before approving an alert.")
+
+    recipients = (
+        db.query(AlertRecipient)
+        .filter(
+            AlertRecipient.is_active.is_(True),
+            AlertRecipient.channel.in_(enabled_channels),
+        )
+        .all()
+    )
+    recipients = [r for r in recipients if not r.district or r.district == row.district]
+    if not recipients:
+        raise HTTPException(status_code=400, detail="No active recipient matches this district and the enabled channels.")
+
+    for recipient in recipients:
+        result = notification_service.send_for_recipient(
+            recipient.channel,
+            recipient,
+            row,
+            include_evidence_link=bool(prefs.get("include_evidence_link", True)),
+        )
+        db.add(
+            NotificationDelivery(
+                alert_id=row.id,
+                recipient_id=recipient.id,
+                channel=recipient.channel,
+                recipient_label=notification_service.recipient_label(recipient),
+                delivery_status=result["delivery_status"],
+                provider_detail=result["provider_detail"],
+                provider_reference=result["provider_reference"],
+                sent_at=result["sent_at"],
+            )
+        )
+
+    row.approval_status = "approved"
+    row.approved_by = payload.approved_by.strip() or actor
+    row.approved_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(row)
+    return _alert_to_out(row)
+
+
+@router.post("/api/alerts/{alert_id}/cancel", response_model=AlertOut)
+def cancel_alert(
+    alert_id: int,
+    db: Session = Depends(get_db),
+    actor: str = Depends(require_notification_admin),
+):
+    row = db.query(AlertNotification).filter(AlertNotification.id == alert_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Alert not found.")
+    if row.approval_status != "pending_approval":
+        raise HTTPException(status_code=409, detail="Only pending alerts can be cancelled.")
+    row.approval_status = "cancelled"
+    row.approved_by = actor
+    row.approved_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(row)
+    return _alert_to_out(row)

@@ -23,4 +23,21 @@ Interactive OpenAPI/Swagger documentation is automatically served by FastAPI at 
 | `GET` | `/api/evidence/{id}/pdf` | Generate and stream downloadable PDF evidence dossier |
 | `GET` | `/api/environmental` | List multi-temporal remotely observed environmental indicators |
 | `GET` | `/api/media/images/{filename}` | Serve validated local observation, overlay, and heatmap PNGs |
-| `POST` | `/api/demo/reset` | Re-seed synthetic demonstration dataset cleanly |
+| `POST` | `/api/demo/reset` | Re-seed the synthetic Tamil Nadu demonstration dataset cleanly |
+| `GET` | `/api/settings` | Operator profile, channel preferences, Tamil Nadu region config, severity thresholds, and safe integration status |
+| `PUT` | `/api/settings` | Validate and save settings |
+| `POST` | `/api/settings/reset` | Restore Tamil Nadu defaults |
+| `GET` | `/api/alerts/recipients` | List configured SMS/email recipients (masked in delivery history) |
+| `POST` | `/api/alerts/recipients` | Add an SMS/E.164 or email recipient |
+| `PATCH` | `/api/alerts/recipients/{id}` | Enable/disable or rename a recipient |
+| `DELETE` | `/api/alerts/recipients/{id}` | Remove a recipient while preserving anonymized history |
+| `GET` | `/api/alerts` | List alerts with approval status and delivery history |
+| `POST` | `/api/alerts` | Draft an alert from a detection; always starts `pending_approval` |
+| `POST` | `/api/alerts/{id}/approve` | Apply severity threshold/preferences, call configured providers, and record responses |
+| `POST` | `/api/alerts/{id}/cancel` | Cancel a pending alert without notification |
+
+## Notification administration
+
+`PUT /api/settings`, `POST /api/settings/reset`, and all `/api/alerts*` routes are admin-gated. In `DEMO_MODE=true` no token is required so the workflow can be evaluated locally. In production, set `NOTIFICATIONS_ADMIN_TOKEN` and send it in the `X-Admin-Token` header; without it these routes return `503`. An optional `X-Admin-Actor` header records the reviewer name.
+
+Demo mode never calls a provider: every delivery record has `delivery_status="demo_not_sent"` and the text “Demo notification – not sent”. In production, Twilio/SMTP responses are recorded as `provider_accepted` or `failed`; provider acceptance is not verified delivery to a person or authority. Secrets are read only from environment variables and are never returned by the API.

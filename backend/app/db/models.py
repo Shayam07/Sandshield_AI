@@ -109,6 +109,7 @@ class DetectionRecord(Base):
 
     river_stretch = relationship("RiverStretch", back_populates="detections")
     inspection_logs = relationship("InspectionLog", back_populates="detection", cascade="all, delete-orphan")
+    alerts = relationship("AlertNotification", back_populates="detection")
 
 
 class EnvironmentalMetric(Base):
@@ -140,3 +141,81 @@ class InspectionLog(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     detection = relationship("DetectionRecord", back_populates="inspection_logs")
+
+
+class AlertRecipient(Base):
+    __tablename__ = "alert_recipients"
+
+    id = Column(Integer, primary_key=True, index=True)
+    recipient_code = Column(String(48), unique=True, nullable=False, index=True)
+    display_name = Column(String(160), nullable=False)
+    role = Column(String(120), nullable=False)
+    channel = Column(String(16), nullable=False, index=True)  # sms | email
+    phone_number = Column(String(32), nullable=True)
+    email = Column(String(255), nullable=True)
+    district = Column(String(120), nullable=True, index=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    is_demo = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    deliveries = relationship("NotificationDelivery", back_populates="recipient")
+
+
+class AlertNotification(Base):
+    __tablename__ = "alert_notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    alert_code = Column(String(48), unique=True, nullable=False, index=True)
+    detection_id = Column(Integer, ForeignKey("detection_records.id"), nullable=True, index=True)
+    district = Column(String(120), nullable=False, index=True)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    severity = Column(String(24), nullable=False, index=True)
+    risk_score = Column(Float, nullable=False)
+    detection_date = Column(String(20), nullable=False)
+    evidence_url = Column(String(255), nullable=False)
+    summary = Column(Text, nullable=False)
+    approval_status = Column(String(32), nullable=False, default="pending_approval", index=True)
+    approved_by = Column(String(120), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(String(120), nullable=False)
+    is_demo = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    detection = relationship("DetectionRecord", back_populates="alerts")
+    deliveries = relationship(
+        "NotificationDelivery",
+        back_populates="alert",
+        cascade="all, delete-orphan",
+    )
+
+
+class NotificationDelivery(Base):
+    __tablename__ = "notification_deliveries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    alert_id = Column(Integer, ForeignKey("alert_notifications.id"), nullable=False, index=True)
+    recipient_id = Column(Integer, ForeignKey("alert_recipients.id"), nullable=True, index=True)
+    channel = Column(String(16), nullable=False, index=True)
+    recipient_label = Column(String(255), nullable=False)
+    delivery_status = Column(String(40), nullable=False, index=True)
+    provider_detail = Column(Text, nullable=False)
+    provider_reference = Column(String(120), nullable=True)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    alert = relationship("AlertNotification", back_populates="deliveries")
+    recipient = relationship("AlertRecipient", back_populates="deliveries")
+
+
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+
+    id = Column(Integer, primary_key=True)
+    profile_json = Column(Text, nullable=False)
+    notification_preferences_json = Column(Text, nullable=False)
+    alert_thresholds_json = Column(Text, nullable=False)
+    region_json = Column(Text, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
