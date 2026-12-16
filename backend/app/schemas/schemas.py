@@ -315,22 +315,57 @@ class AppSettingsOut(AppSettingsUpdate):
 class RecipientCreate(BaseModel):
     display_name: str = Field(min_length=2, max_length=160)
     role: str = Field(min_length=2, max_length=120)
-    channel: Literal["sms", "email"]
+    channel: Literal["sms", "email", "whatsapp"]
     phone_number: Optional[str] = None
     email: Optional[str] = None
     district: Optional[str] = None
 
     @model_validator(mode="after")
     def validate_channel_details(self) -> "RecipientCreate":
-        if self.channel == "sms":
+        if self.channel in ("sms", "whatsapp"):
             if not self.phone_number or not re.fullmatch(PHONE_PATTERN, self.phone_number.strip()):
-                raise ValueError("SMS recipients need an E.164 phone number, e.g. +919876543210.")
+                raise ValueError("SMS and WhatsApp recipients need an E.164 phone number, e.g. +919876543210.")
         else:
             if not self.email or not re.fullmatch(EMAIL_PATTERN, self.email.strip()):
                 raise ValueError("Email recipients need a valid email address.")
         if self.district is not None and self.district.strip() not in settings.clean_demo_districts:
             raise ValueError("Recipient district must be in Tamil Nadu or left blank.")
         return self
+
+
+# --- User accounts --------------------------------------------------------
+
+class UserRegister(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    email: str = Field(max_length=255)
+    password: str = Field(min_length=6, max_length=128)
+    role: Optional[str] = Field(default=None, max_length=120)
+
+    @field_validator("email")
+    @classmethod
+    def clean_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not re.fullmatch(EMAIL_PATTERN, value):
+            raise ValueError("Enter a valid email address.")
+        return value
+
+
+class UserLogin(BaseModel):
+    email: str = Field(max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserOut(BaseModel):
+    id: int
+    name: str
+    email: str
+    role: str
+    created_at: datetime
+
+
+class AuthResponse(BaseModel):
+    token: str
+    user: UserOut
 
 
 class RecipientUpdate(BaseModel):

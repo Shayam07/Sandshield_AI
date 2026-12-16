@@ -1,5 +1,6 @@
 import type {
   AlertCreateRequest,
+  AuthResponse,
   AlertNotification,
   AlertRecipient,
   AppSettings,
@@ -50,6 +51,20 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  register: (payload: { name: string; email: string; password: string; role?: string }) =>
+    requestJson<AuthResponse>('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  login: (payload: { email: string; password: string }) =>
+    requestJson<AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
   health: () => requestJson<{ status: string; service: string; version: string; demo_mode: boolean }>('/api/status'),
 
   getOverview: (params?: {
@@ -191,7 +206,7 @@ export const api = {
     payload: {
       display_name: string;
       role: string;
-      channel: 'sms' | 'email';
+      channel: 'sms' | 'email' | 'whatsapp';
       phone_number?: string;
       email?: string;
       district?: string;

@@ -28,6 +28,9 @@ def utcnow() -> datetime:
 
 def recipient_label(recipient: AlertRecipient) -> str:
     """Mask recipient details in notification history."""
+    if recipient.channel == "whatsapp" and recipient.phone_number:
+        tail = recipient.phone_number[-4:]
+        return f"WhatsApp ••••{tail}"
     if recipient.channel == "sms" and recipient.phone_number:
         tail = recipient.phone_number[-4:]
         return f"SMS ••••{tail}"
@@ -109,6 +112,69 @@ def send_sms(
     )
 
 
+def send_whatsapp(
+    recipient: AlertRecipient,
+    alert: AlertNotification,
+    include_evidence_link: bool = True,
+) -> Dict[str, Any]:
+    """Send a real WhatsApp message through the Twilio WhatsApp API.
+
+    Unlike SMS and email, this channel sends in demo mode too, but only after an
+    explicit human approval, and only when WHATSAPP_PROVIDER=twilio is configured.
+    """
+    if settings.WHATSAPP_PROVIDER.lower() != "twilio":
+        return _result(
+            DEMO_NOT_SENT,
+            "WhatsApp provider is not configured. Set WHATSAPP_PROVIDER=twilio and the TWILIO_* environment variables.",
+        )
+    if not settings.whatsapp_configured:
+        return _result(
+            FAILED,
+            "WhatsApp provider is missing credentials. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_WHATSAPP_FROM.",
+        )
+    if not recipient.phone_number:
+        return _result(FAILED, "Recipient has no phone number configured.")
+
+    sender = settings.TWILIO_WHATSAPP_FROM.strip()
+    if not sender.startswith("+"):
+        sender = "+" + sender
+    target = recipient.phone_number.strip()
+    if not target.startswith("+"):
+        target = "+" + target
+
+    url = TWILIO_URL.format(sid=settings.TWILIO_ACCOUNT_SID)
+    try:
+        response = httpx.post(
+            url,
+            auth=(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN),
+            data={
+                "To": f"whatsapp:{target}",
+                "From": f"whatsapp:{sender}",
+                "Body": notification_text(alert, include_evidence_link),
+            },
+            timeout=20.0,
+        )
+    except httpx.HTTPError as exc:
+        return _result(FAILED, f"WhatsApp provider request failed ({type(exc).__name__}).")
+
+    if response.status_code >= 400:
+        detail = f"WhatsApp provider rejected the request (HTTP {response.status_code})."
+        try:
+            message = response.json().get("message")
+            if message:
+                detail = f"{detail} {message}"
+        except Exception:
+            pass
+        return _result(FAILED, detail)
+
+    sid = response.json().get("sid") if response.headers.get("content-type", "").startswith("application/json") else None
+    return _result(
+        PROVIDER_ACCEPTED,
+        "Twilio accepted the WhatsApp message. Final delivery is reported asynchronously and is not confirmed here.",
+        sid,
+    )
+
+
 def send_email(
     recipient: AlertRecipient,
     alert: AlertNotification,
@@ -155,6 +221,8 @@ def send_for_recipient(
 ) -> Dict[str, Any]:
     if channel == "sms":
         return send_sms(recipient, alert, include_evidence_link)
+    if channel == "whatsapp":
+        return send_whatsapp(recipient, alert, include_evidence_link)
     if channel == "email":
         return send_email(recipient, alert, include_evidence_link)
     return _result(FAILED, f"Unsupported notification channel: {channel}")

@@ -3,6 +3,7 @@ import { api } from './api/client';
 import { GuidedDemoModal } from './components/GuidedDemoModal';
 import { Layout } from './components/Layout';
 import { AboutPage } from './pages/AboutPage';
+import { AuthPage } from './pages/AuthPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { DetectionReportsPage } from './pages/DetectionReportsPage';
 import { EnvironmentalPage } from './pages/EnvironmentalPage';
@@ -12,7 +13,21 @@ import { OverviewPage } from './pages/OverviewPage';
 import { SatelliteAnalysisPage } from './pages/SatelliteAnalysisPage';
 import { SettingsPage } from './pages/SettingsAboutPage';
 import { SurveillancePage } from './pages/SurveillancePage';
-import type { DetectionRecord, MapFocusTarget, NavSection } from './types';
+import type { AuthUser, DetectionRecord, MapFocusTarget, NavSection } from './types';
+
+const AUTH_STORAGE_KEY = 'sandshield.auth';
+
+function loadStoredAuth(): { user: AuthUser; token: string } | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.user?.email && parsed?.token) return { user: parsed.user, token: parsed.token };
+  } catch {
+    // ignore corrupt storage
+  }
+  return null;
+}
 
 export function App() {
   const [activeNav, setActiveNav] = useState<NavSection>('overview');
@@ -22,6 +37,7 @@ export function App() {
   const [selectedDetection, setSelectedDetection] = useState<DetectionRecord | null>(null);
   const [mapFocusTarget, setMapFocusTarget] = useState<MapFocusTarget | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [auth, setAuth] = useState<{ user: AuthUser; token: string } | null>(() => loadStoredAuth());
 
   useEffect(() => {
     let cancelled = false;
@@ -65,6 +81,30 @@ export function App() {
     setActiveNav(nav);
   };
 
+  if (!auth) {
+    return (
+      <AuthPage
+        onAuthenticated={(user, token) => {
+          setAuth({ user, token });
+          try {
+            localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ user, token }));
+          } catch {
+            // storage may be blocked; session still works in memory
+          }
+        }}
+      />
+    );
+  }
+
+  const handleLogout = () => {
+    setAuth(null);
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <>
       <Layout
@@ -73,6 +113,8 @@ export function App() {
         demoMode={demoMode}
         backendHealthy={backendHealthy}
         onOpenDemoTour={() => setDemoTourOpen(true)}
+        user={auth.user}
+        onLogout={handleLogout}
       >
         {activeNav === 'overview' && (
           <OverviewPage

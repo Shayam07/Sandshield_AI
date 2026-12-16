@@ -22,6 +22,7 @@ from app.db.models import (
     NotificationDelivery,
     RiverStretch,
     SatelliteObservation,
+    User,
 )
 from app.schemas.schemas import (
     AlertCreateRequest,
@@ -29,6 +30,7 @@ from app.schemas.schemas import (
     AppSettingsOut,
     AppSettingsUpdate,
     ApprovalRequest,
+    AuthResponse,
     DeliveryOut,
     RecipientCreate,
     RecipientOut,
@@ -50,10 +52,13 @@ from app.schemas.schemas import (
     RiverStretchOut,
     SatelliteObservationOut,
     StatusUpdateRequest,
+    UserLogin,
+    UserOut,
+    UserRegister,
 )
 from app.services.change_detection import BaselineCVChangeDetector
 from app.services.demo_seed import seed_demo_data
-from app.services import notification_service, settings_service
+from app.services import auth_service, notification_service, settings_service
 from app.services.pdf_service import generate_evidence_pdf
 from app.services.permission_service import (
     validate_and_extract_geojson_zones,
@@ -64,6 +69,44 @@ from app.services import sentinel_service
 
 router = APIRouter()
 detector = BaselineCVChangeDetector()
+
+
+# --- User accounts -----------------------------------------------------------
+
+def _user_to_out(user: User) -> UserOut:
+    return UserOut(
+        id=user.id,
+        name=user.name,
+        email=user.email,
+        role=user.role,
+        created_at=user.created_at,
+    )
+
+
+@router.post("/api/auth/register", response_model=AuthResponse, status_code=201)
+def register_user(payload: UserRegister, db: Session = Depends(get_db)):
+    existing = db.query(User).filter(User.email == payload.email).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    user = User(
+        email=payload.email,
+        name=payload.name.strip(),
+        role=(payload.role or "Reviewer").strip() or "Reviewer",
+        password_hash=auth_service.hash_password(payload.password),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return AuthResponse(token=auth_service.create_token(user.id), user=_user_to_out(user))
+
+
+@router.post("/api/auth/login", response_model=AuthResponse)
+def login_user(payload: UserLogin, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+    if not user or not auth_service.verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    return AuthResponse(token=auth_service.create_token(user.id), user=_user_to_out(user))
 
 VALID_STATUSES = {
     "Newly detected",
@@ -1107,7 +1150,11 @@ def approve_alert(
 
     enabled_channels = [
         channel
-        for channel, enabled in (("sms", prefs["sms_enabled"]), ("email", prefs["email_enabled"]))
+        for channel, enabled in (
+            ("sms", prefs["sms_enabled"]),
+            ("email", prefs["email_enabled"]),
+            ("whatsapp", True),
+        )
         if enabled
     ]
     if not enabled_channels:

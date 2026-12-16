@@ -306,12 +306,25 @@ export interface AppSettings {
   updated_at: string | null;
 }
 
+export interface AuthUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
 export interface AlertRecipient {
   id: number;
   recipient_code: string;
   display_name: string;
   role: string;
-  channel: 'sms' | 'email';
+  channel: 'sms' | 'email' | 'whatsapp';
   phone_number: string | null;
   email: string | null;
   district: string | null;
@@ -323,7 +336,7 @@ export interface AlertRecipient {
 
 export interface NotificationDelivery {
   id: number;
-  channel: 'sms' | 'email';
+  channel: 'sms' | 'email' | 'whatsapp';
   recipient_label: string;
   delivery_status: string;
   provider_detail: string;

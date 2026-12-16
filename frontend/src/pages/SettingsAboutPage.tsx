@@ -55,7 +55,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
   const [newRecipient, setNewRecipient] = useState({
     display_name: '',
     role: '',
-    channel: 'email' as 'sms' | 'email',
+    channel: 'email' as 'sms' | 'email' | 'whatsapp',
     phone_number: '',
     email: '',
     district: '',
@@ -200,7 +200,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
           display_name: newRecipient.display_name,
           role: newRecipient.role,
           channel: newRecipient.channel,
-          phone_number: newRecipient.channel === 'sms' ? newRecipient.phone_number : undefined,
+          phone_number:
+            newRecipient.channel === 'sms' || newRecipient.channel === 'whatsapp'
+              ? newRecipient.phone_number
+              : undefined,
           email: newRecipient.channel === 'email' ? newRecipient.email : undefined,
           district: newRecipient.district || undefined,
         },
@@ -209,7 +212,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
       );
       setRecipients((prev) => [...prev, created]);
       setNewRecipient({ display_name: '', role: '', channel: 'email', phone_number: '', email: '', district: '' });
-      setMessage('Recipient added. In demo mode no message will be sent.');
+      setMessage(
+        created.channel === 'whatsapp'
+          ? 'WhatsApp recipient added. Approved alerts will send a real WhatsApp message through Twilio.'
+          : 'Recipient added. In demo mode no message will be sent.'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add recipient.');
     }
@@ -463,7 +470,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
                   <div className="text-xs">
                     <div className="font-medium text-slate-900">{r.display_name}</div>
                     <div className="text-slate-600 font-mono">
-                      {r.channel === 'sms' ? r.phone_number : r.email} · {r.district || 'All districts'} · {r.role}
+                      {r.channel === 'sms' || r.channel === 'whatsapp' ? r.phone_number : r.email} ·{' '}
+                      {r.district || 'All districts'} · {r.role}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -508,12 +516,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
               <select
                 className={inputCls}
                 value={newRecipient.channel}
-                onChange={(e) => setNewRecipient({ ...newRecipient, channel: e.target.value as 'sms' | 'email' })}
+                onChange={(e) =>
+                  setNewRecipient({ ...newRecipient, channel: e.target.value as 'sms' | 'email' | 'whatsapp' })
+                }
               >
                 <option value="email">Email</option>
                 <option value="sms">SMS</option>
+                <option value="whatsapp">WhatsApp (real message)</option>
               </select>
-              {newRecipient.channel === 'sms' ? (
+              {newRecipient.channel === 'sms' || newRecipient.channel === 'whatsapp' ? (
                 <input
                   className={inputCls}
                   placeholder="+919876543210"

@@ -76,6 +76,15 @@ class Settings(BaseSettings):
     TWILIO_AUTH_TOKEN: str = ""
     TWILIO_FROM_NUMBER: str = ""
 
+    # WhatsApp provider: Twilio WhatsApp sender (sandbox or approved number).
+    # When set to twilio with valid credentials, approved alerts send real WhatsApp messages
+    # even in demo mode. Every other channel keeps the demo no-send behaviour.
+    WHATSAPP_PROVIDER: str = "disabled"  # disabled | twilio
+    TWILIO_WHATSAPP_FROM: str = "+14155238886"
+
+    # Login tokens are signed with this secret. Set a private value in production.
+    AUTH_SECRET: str = "sandshield-demo-auth-secret-change-me"
+
     # Email provider: SMTP via Python standard library. Credentials are env-only.
     EMAIL_PROVIDER: str = "disabled"  # disabled | smtp
     SMTP_HOST: str = ""
@@ -132,6 +141,12 @@ class Settings(BaseSettings):
         )
 
     @property
+    def whatsapp_configured(self) -> bool:
+        return self.WHATSAPP_PROVIDER.lower() == "twilio" and bool(
+            self.TWILIO_ACCOUNT_SID and self.TWILIO_AUTH_TOKEN and self.TWILIO_WHATSAPP_FROM
+        )
+
+    @property
     def email_configured(self) -> bool:
         return self.EMAIL_PROVIDER.lower() == "smtp" and bool(
             self.SMTP_HOST and self.SMTP_FROM_EMAIL and self.SMTP_PORT > 0
@@ -168,6 +183,19 @@ class Settings(BaseSettings):
                 "provider": self.EMAIL_PROVIDER,
                 "configured": self.email_configured,
                 "missing_env": email_missing,
+            },
+            "whatsapp": {
+                "provider": self.WHATSAPP_PROVIDER,
+                "configured": self.whatsapp_configured,
+                "missing_env": [
+                    name
+                    for name, value in (
+                        ("TWILIO_ACCOUNT_SID", self.TWILIO_ACCOUNT_SID),
+                        ("TWILIO_AUTH_TOKEN", self.TWILIO_AUTH_TOKEN),
+                        ("TWILIO_WHATSAPP_FROM", self.TWILIO_WHATSAPP_FROM),
+                    )
+                    if self.WHATSAPP_PROVIDER.lower() == "twilio" and not value
+                ],
             },
             "admin_token_required": (not self.DEMO_MODE) and bool(self.NOTIFICATIONS_ADMIN_TOKEN),
             "management_available": self.DEMO_MODE or bool(self.NOTIFICATIONS_ADMIN_TOKEN),

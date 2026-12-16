@@ -143,6 +143,17 @@ class InspectionLog(Base):
     detection = relationship("DetectionRecord", back_populates="inspection_logs")
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String(255), unique=True, nullable=False, index=True)
+    name = Column(String(160), nullable=False)
+    role = Column(String(120), nullable=False, default="Reviewer")
+    password_hash = Column(String(255), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class AlertRecipient(Base):
     __tablename__ = "alert_recipients"
 
@@ -150,7 +161,7 @@ class AlertRecipient(Base):
     recipient_code = Column(String(48), unique=True, nullable=False, index=True)
     display_name = Column(String(160), nullable=False)
     role = Column(String(120), nullable=False)
-    channel = Column(String(16), nullable=False, index=True)  # sms | email
+    channel = Column(String(16), nullable=False, index=True)  # sms | email | whatsapp
     phone_number = Column(String(32), nullable=True)
     email = Column(String(255), nullable=True)
     district = Column(String(120), nullable=True, index=True)
