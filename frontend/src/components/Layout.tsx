@@ -8,7 +8,6 @@ import {
   Layers,
   LayoutDashboard,
   Map as MapIcon,
-  LogOut,
   Menu,
   PlayCircle,
   Satellite,
@@ -16,7 +15,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import type { AuthUser, NavSection } from '../types';
+import type { NavSection } from '../types';
 
 interface LayoutProps {
   activeNav: NavSection;
@@ -24,8 +23,6 @@ interface LayoutProps {
   demoMode: boolean;
   backendHealthy: boolean;
   onOpenDemoTour: () => void;
-  user: AuthUser;
-  onLogout: () => void;
   children: React.ReactNode;
 }
 
@@ -48,18 +45,9 @@ export const Layout: React.FC<LayoutProps> = ({
   demoMode,
   backendHealthy,
   onOpenDemoTour,
-  user,
-  onLogout,
   children,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const initials =
-    user.name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase())
-      .join('') || 'U';
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-slate-200 w-64 select-none">
@@ -194,21 +182,12 @@ export const Layout: React.FC<LayoutProps> = ({
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 px-2 py-1.5 transition-colors"
             >
               <span className="w-7 h-7 rounded-full bg-emerald-600 text-white text-[11px] font-semibold flex items-center justify-center">
-                {initials}
+                OP
               </span>
               <span className="text-left hidden sm:block leading-tight">
-                <span className="block text-xs font-semibold text-slate-900 max-w-[130px] truncate">{user.name}</span>
+                <span className="block text-xs font-semibold text-slate-900 max-w-[130px] truncate">Operator</span>
                 <span className="block text-[10px] text-emerald-700">How to use · Tour</span>
               </span>
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              title="Sign out"
-              aria-label="Sign out"
-              className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-700 hover:border-rose-200"
-            >
-              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </header>

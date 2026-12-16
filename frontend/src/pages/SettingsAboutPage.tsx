@@ -252,8 +252,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
         <div>
           <h2 className="text-lg font-semibold text-slate-900">Settings</h2>
           <p className="text-xs text-slate-600 mt-1">
-            Local operator preferences and notification configuration. Profile fields here are contact details only;
-            your account is the signed-in user shown in the top bar.
+            Local operator preferences and notification configuration. Profile fields are contact details only.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
