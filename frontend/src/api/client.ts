@@ -34,13 +34,38 @@ export function adminHeaders(token?: string, actor?: string): Record<string, str
   };
 }
 
+function formatErrorDetail(detail: unknown, fallback: string): string {
+  if (!detail) return fallback;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail.map((item) => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object') {
+        const entry = item as { loc?: unknown[]; msg?: string };
+        const field = Array.isArray(entry.loc) ? String(entry.loc[entry.loc.length - 1] ?? '') : '';
+        const msg = (entry.msg || '').replace(/^Value error,\s*/i, '');
+        if (!msg) return '';
+        return field && field !== 'body' ? `${field}: ${msg}` : msg;
+      }
+      return '';
+    });
+    const text = parts.filter(Boolean).join('; ');
+    return text || fallback;
+  }
+  if (typeof detail === 'object') {
+    const msg = (detail as { message?: string; msg?: string }).message || (detail as { msg?: string }).msg;
+    return msg || fallback;
+  }
+  return fallback;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_ORIGIN}${url}`, init);
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
       const errBody = await res.json();
-      if (errBody?.detail) detail = errBody.detail;
+      detail = formatErrorDetail(errBody?.detail, detail);
     } catch {
       // ignore non-json error body
     }
