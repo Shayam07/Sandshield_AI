@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Mail,
   MapPin,
+  MessageCircle,
   MessageSquare,
   Plus,
   RefreshCcw,
@@ -527,7 +528,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
               {newRecipient.channel === 'sms' || newRecipient.channel === 'whatsapp' ? (
                 <input
                   className={inputCls}
-                  placeholder="+919876543210"
+                  type="tel"
+                  placeholder="9876543210 or +919876543210"
                   value={newRecipient.phone_number}
                   onChange={(e) => setNewRecipient({ ...newRecipient, phone_number: e.target.value })}
                   required
@@ -535,9 +537,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
               ) : (
                 <input
                   className={inputCls}
-                  placeholder="recipient@example.invalid"
+                  placeholder="name@gmail.com or 9876543210"
                   value={newRecipient.email}
-                  onChange={(e) => setNewRecipient({ ...newRecipient, email: e.target.value })}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    const digits = value.replace(/[\s\-().+]/g, '');
+                    if (value && !value.includes('@') && /^\d{7,15}$/.test(digits)) {
+                      setNewRecipient({ ...newRecipient, channel: 'whatsapp', email: '', phone_number: value });
+                    } else {
+                      setNewRecipient({ ...newRecipient, email: value });
+                    }
+                  }}
                   required
                 />
               )}
@@ -593,6 +603,24 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
                 <p className="mt-1 font-mono text-[10px] text-slate-600">provider={status.email.provider}</p>
                 {status.email.missing_env.length > 0 && (
                   <p className="mt-1 text-[10px] text-amber-700">Missing: {status.email.missing_env.join(', ')}</p>
+                )}
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-2 font-medium text-slate-900">
+                    <MessageCircle className="w-3.5 h-3.5 text-emerald-700" /> WhatsApp
+                  </span>
+                  <span className={status.whatsapp?.configured ? 'text-emerald-700' : 'text-slate-600'}>
+                    {status.whatsapp?.configured ? 'Configured' : 'Not configured'}
+                  </span>
+                </div>
+                <p className="mt-1 font-mono text-[10px] text-slate-600">
+                  provider={status.whatsapp?.provider ?? 'disabled'}
+                </p>
+                {status.whatsapp?.missing_env && status.whatsapp.missing_env.length > 0 && (
+                  <p className="mt-1 text-[10px] text-amber-700">
+                    Missing: {status.whatsapp.missing_env.join(', ')}
+                  </p>
                 )}
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">

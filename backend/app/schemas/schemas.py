@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, model_validator, field_validator
 
 from app.core.config import settings
+from app.core.phone import normalize_phone
 
 
 class RiverStretchOut(BaseModel):
@@ -320,14 +321,30 @@ class RecipientCreate(BaseModel):
     email: Optional[str] = None
     district: Optional[str] = None
 
+    @field_validator("phone_number", mode="before")
+    @classmethod
+    def clean_phone_number(cls, value: Any) -> Any:
+        if value is None or not isinstance(value, str):
+            return value
+        return normalize_phone(value) or None
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def clean_recipient_email(cls, value: Any) -> Any:
+        if value is None or not isinstance(value, str):
+            return value
+        return value.strip().lower() or None
+
     @model_validator(mode="after")
     def validate_channel_details(self) -> "RecipientCreate":
         if self.channel in ("sms", "whatsapp"):
             if not self.phone_number or not re.fullmatch(PHONE_PATTERN, self.phone_number.strip()):
-                raise ValueError("SMS and WhatsApp recipients need an E.164 phone number, e.g. +919876543210.")
+                raise ValueError(
+                    "Phone number is not valid. Enter 10 digits like 9876543210, or the full number with country code like +919876543210."
+                )
         else:
             if not self.email or not re.fullmatch(EMAIL_PATTERN, self.email.strip()):
-                raise ValueError("Email recipients need a valid email address.")
+                raise ValueError("Email recipients need a valid email address like name@gmail.com.")
         if self.district is not None and self.district.strip() not in settings.clean_demo_districts:
             raise ValueError("Recipient district must be in Tamil Nadu or left blank.")
         return self

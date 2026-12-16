@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Mail,
   MapPin,
+  MessageCircle,
   MessageSquare,
   RefreshCw,
   Send,
@@ -415,7 +416,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ onViewOnMap }) => {
                       />
                       <span>
                         I reviewed this synthetic alert and approve the configured notification action. In demo mode
-                        nothing is sent.
+                        SMS is simulated. WhatsApp and email send real messages when their provider is configured.
                       </span>
                     </label>
                     <div className="flex flex-wrap gap-2">
@@ -425,7 +426,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ onViewOnMap }) => {
                         className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 text-xs font-semibold disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        {busy === alert.id ? 'Processing…' : demoMode ? 'Approve demo simulation' : 'Approve & dispatch'}
+                        {busy === alert.id ? 'Processing…' : 'Approve & send'}
                       </button>
                       <button
                         disabled={busy === alert.id}
@@ -512,6 +513,8 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ onViewOnMap }) => {
                           <div className="flex items-center gap-1.5">
                             {delivery.channel === 'sms' ? (
                               <MessageSquare className="w-3 h-3 text-slate-600" />
+                            ) : delivery.channel === 'whatsapp' ? (
+                              <MessageCircle className="w-3 h-3 text-slate-600" />
                             ) : (
                               <Mail className="w-3 h-3 text-slate-600" />
                             )}
