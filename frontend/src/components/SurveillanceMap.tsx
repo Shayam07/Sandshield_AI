@@ -128,7 +128,7 @@ export const SurveillanceMap: React.FC<SurveillanceMapProps> = ({
   const viewZoom = requestedCoords ? focusTarget?.zoom || focusZoom : DEFAULT_ZOOM;
 
   return (
-    <div className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-200 bg-slate-100`}>
+    <div className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-200 bg-slate-100 ${basemap === 'dark' ? 'map-dark' : ''}`}>
       <MapContainer center={viewCoords} zoom={viewZoom} className="w-full h-full z-10">
         {basemap === 'imagery' ? (
           <TileLayer
@@ -143,7 +143,6 @@ export const SurveillanceMap: React.FC<SurveillanceMapProps> = ({
             url="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
             maxNativeZoom={14}
             maxZoom={18}
-            className="map-tiles-dark"
           />
         )}
         <MapController center={viewCoords} zoom={viewZoom} />

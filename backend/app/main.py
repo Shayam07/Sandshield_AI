@@ -51,3 +51,8 @@ def health_check():
         "version": settings.APP_VERSION,
         "demo_mode": settings.DEMO_MODE,
     }
+
+
+@app.get("/api/status")
+def status_check():
+    return health_check()

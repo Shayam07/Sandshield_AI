@@ -50,7 +50,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => requestJson<{ status: string; service: string; version: string; demo_mode: boolean }>('/health'),
+  health: () => requestJson<{ status: string; service: string; version: string; demo_mode: boolean }>('/api/status'),
 
   getOverview: (params?: {
     river?: string;
