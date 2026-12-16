@@ -33,18 +33,3 @@ services:
         sync: false
       - key: AUTH_SECRET
         generateValue: true
-      # Real email alerts through SMTP. Values are set in the Render dashboard.
-      - key: EMAIL_PROVIDER
-        value: smtp
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USERNAME
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: SMTP_FROM_EMAIL
-        sync: false
-      - key: SMTP_USE_TLS
-        value: "true"

@@ -13,7 +13,6 @@ from typing import Any, Dict, Optional
 import httpx
 
 from app.core.config import settings
-from app.core.phone import normalize_phone
 from app.db.models import AlertNotification, AlertRecipient
 
 TWILIO_URL = "https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json"
@@ -128,18 +127,20 @@ def send_whatsapp(
             DEMO_NOT_SENT,
             "WhatsApp provider is not configured. Set WHATSAPP_PROVIDER=twilio and the TWILIO_* environment variables.",
         )
-    if not recipient.phone_number:
-        return _result(FAILED, "Recipient has no phone number configured.")
-    target = normalize_phone(recipient.phone_number) or recipient.phone_number.strip()
-    if target == "+910000000000":
-        return _result(DEMO_NOT_SENT, "Demo placeholder recipient – not sent.")
     if not settings.whatsapp_configured:
         return _result(
             FAILED,
             "WhatsApp provider is missing credentials. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_WHATSAPP_FROM.",
         )
+    if not recipient.phone_number:
+        return _result(FAILED, "Recipient has no phone number configured.")
 
-    sender = normalize_phone(settings.TWILIO_WHATSAPP_FROM) or settings.TWILIO_WHATSAPP_FROM.strip()
+    sender = settings.TWILIO_WHATSAPP_FROM.strip()
+    if not sender.startswith("+"):
+        sender = "+" + sender
+    target = recipient.phone_number.strip()
+    if not target.startswith("+"):
+        target = "+" + target
 
     url = TWILIO_URL.format(sid=settings.TWILIO_ACCOUNT_SID)
     try:
@@ -179,26 +180,16 @@ def send_email(
     alert: AlertNotification,
     include_evidence_link: bool = True,
 ) -> Dict[str, Any]:
-    """Send a real email through SMTP when EMAIL_PROVIDER=smtp.
-
-    Like WhatsApp, a configured SMTP provider sends in demo mode too, but only
-    after an explicit human approval. With no provider it stays demo-only.
-    """
-    if settings.EMAIL_PROVIDER.lower() != "smtp":
-        return _result(
-            DEMO_NOT_SENT,
-            "Email provider is not configured. Set EMAIL_PROVIDER=smtp and the SMTP_* environment variables.",
-        )
+    if settings.DEMO_MODE:
+        return _result(DEMO_NOT_SENT, settings.DEMO_NOTIFICATION_TEXT)
 
     if not settings.email_configured:
         return _result(
             FAILED,
-            "Email provider is missing settings. Set SMTP_HOST and SMTP_FROM_EMAIL.",
+            "Email provider is not configured. Set EMAIL_PROVIDER=smtp and the SMTP_* environment variables.",
         )
     if not recipient.email:
         return _result(FAILED, "Recipient has no email address configured.")
-    if recipient.email.strip().lower().endswith(".invalid"):
-        return _result(DEMO_NOT_SENT, "Demo placeholder recipient – not sent.")
 
     message = EmailMessage()
     message["Subject"] = f"[{alert.severity.upper()}] {alert.alert_code} — {alert.district}, Tamil Nadu"
@@ -214,8 +205,7 @@ def send_email(
                 client.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
             client.send_message(message)
     except (smtplib.SMTPException, OSError) as exc:
-        reason = str(exc).strip() or type(exc).__name__
-        return _result(FAILED, f"Email provider request failed ({type(exc).__name__}: {reason}).")
+        return _result(FAILED, f"Email provider request failed ({type(exc).__name__}).")
 
     return _result(
         PROVIDER_ACCEPTED,

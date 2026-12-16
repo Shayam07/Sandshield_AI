@@ -283,7 +283,6 @@ export interface RegionSettings {
 export interface NotificationIntegrationStatus {
   sms: { provider: string; configured: boolean; missing_env: string[] };
   email: { provider: string; configured: boolean; missing_env: string[] };
-  whatsapp: { provider: string; configured: boolean; missing_env: string[] };
   admin_token_required: boolean;
   management_available: boolean;
 }
