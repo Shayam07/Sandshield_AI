@@ -26,6 +26,42 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
+const BrandMark: React.FC<{ className?: string }> = ({ className = 'w-10 h-10' }) => (
+  <svg viewBox="0 0 40 40" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="ss-brand-gradient" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#34d399" />
+        <stop offset="55%" stopColor="#059669" />
+        <stop offset="100%" stopColor="#065f46" />
+      </linearGradient>
+    </defs>
+    <rect width="40" height="40" rx="11" fill="url(#ss-brand-gradient)" />
+    <path
+      d="M20 6.5l11 4.2v9.6c0 6.7-4.6 11.8-11 14.2-6.4-2.4-11-7.5-11-14.2v-9.6l11-4.2z"
+      fill="#ffffff"
+      fillOpacity="0.14"
+      stroke="#ffffff"
+      strokeWidth="1.9"
+      strokeLinejoin="round"
+    />
+    <circle cx="20" cy="13.4" r="2" fill="#fde68a" />
+    <path
+      d="M11.5 20.6c2.8-2.4 5.7-2.4 8.5 0s5.7 2.4 8.5 0"
+      fill="none"
+      stroke="#ffffff"
+      strokeWidth="2"
+      strokeLinecap="round"
+    />
+    <path
+      d="M14 25.6c2-1.6 4-1.6 6 0s4 1.6 6 0"
+      fill="none"
+      stroke="#a7f3d0"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 const NAV_ITEMS: { id: NavSection; label: string; icon: React.FC<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'surveillance', label: 'River Surveillance', icon: MapIcon },
@@ -53,12 +89,12 @@ export const Layout: React.FC<LayoutProps> = ({
     <div className="flex flex-col h-full bg-white border-r border-slate-200 w-64 select-none">
       <div className="px-5 py-5 border-b border-slate-200 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
-            <Compass className="w-5 h-5" />
-          </div>
+          <BrandMark className="w-10 h-10 shrink-0 drop-shadow-sm" />
           <div>
-            <div className="text-sm font-semibold tracking-tight text-slate-900">SandShield AI</div>
-            <div className="text-[11px] text-emerald-700 font-mono">INNOVATHON 2026</div>
+            <div className="text-[15px] font-bold tracking-tight text-slate-900 leading-tight">
+              Sand<span className="text-emerald-700">Shield</span> AI
+            </div>
+            <div className="text-[10px] tracking-[0.14em] text-emerald-700 font-mono">INNOVATHON 2026</div>
           </div>
         </div>
         <button

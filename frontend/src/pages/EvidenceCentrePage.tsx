@@ -33,8 +33,8 @@ export const EvidenceCentrePage: React.FC<EvidenceCentrePageProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 text-xs text-rose-100">
-        <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+      <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 text-xs text-rose-900">
+        <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
         <div>
           <strong className="text-rose-700">Evidentiary & Legal Limitation Notice:</strong> SandShield AI evidence
           packages compile multi-temporal imagery, baseline change overlays, permission comparisons, and heuristic risk
