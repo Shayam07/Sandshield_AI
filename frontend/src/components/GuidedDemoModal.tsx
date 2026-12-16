@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Check, X } from 'lucide-react';
 import type { NavSection } from '../types';
 
 interface GuidedDemoModalProps {
@@ -8,55 +8,141 @@ interface GuidedDemoModalProps {
   onNavigate: (nav: NavSection) => void;
 }
 
-const DEMO_STEPS: { title: string; nav: NavSection; description: string; actionLabel: string }[] = [
+interface DemoStep {
+  title: string;
+  nav: NavSection | null;
+  description: string;
+  howTo: string[];
+  actionLabel?: string;
+}
+
+const DEMO_STEPS: DemoStep[] = [
   {
-    title: '1. Command Centre & Problem Context',
+    title: 'Welcome: How to Use SandShield AI',
+    nav: null,
+    description:
+      'SandShield AI helps you find and review possible illegal river sand mining in Tamil Nadu. You look at marked sites, check satellite images, and decide if a site needs a field check. A human must always verify. The app never sends an alert by itself.',
+    howTo: [
+      'Use the left menu to move between pages.',
+      'Click "Guided Demo" at any time to open this guide again.',
+      'Click "Next Step" below to see each page, or click a green button to go to that page now.',
+      'Green = OK, orange = high risk, red = critical risk.',
+    ],
+  },
+  {
+    title: '1. Overview: The Command Centre',
     nav: 'overview',
     description:
-      'Review monitored Tamil Nadu demonstration river corridors, pending field verifications, risk distribution, and recent triage logs.',
+      'This is the home page. It shows the main numbers, a small map, and the latest flagged sites.',
+    howTo: [
+      'Read the cards at the top: river stretches, flagged sites, high-risk sites and pending checks.',
+      'Use the River Filter, District Filter and Risk Category lists to narrow the data.',
+      'Click a marker on the map to see its details.',
+      'Click "Full Map" to open the big map.',
+    ],
     actionLabel: 'Go to Overview',
   },
   {
-    title: '2. Interactive River Surveillance Map',
+    title: '2. River Surveillance Map',
     nav: 'surveillance',
     description:
-      'Inspect monitored river stretches, synthetic approved/expired mining zones, and flagged detection markers with layer toggles and risk filtering.',
+      'This page shows the monitored river stretches, the mining lease areas, and the flagged sites on a map.',
+    howTo: [
+      'Click "Satellite" or "Dark" at the top right of the map to change the background.',
+      'Use the layer buttons to show or hide rivers, lease areas and flagged sites.',
+      'Click a marker to see its details and risk score.',
+      'Use the list beside the map to open a site report.',
+    ],
     actionLabel: 'Open Surveillance Map',
   },
   {
-    title: '3. Multi-Temporal Satellite Analysis',
+    title: '3. Satellite Analysis (Before and After)',
     nav: 'analysis',
     description:
-      'Select a preloaded demo observation pair (or upload your own Before/After images), run baseline OpenCV change detection, and inspect highlighted regions & heatmaps.',
+      'Compare two satellite images of the same river place, one earlier and one recent. The app marks areas that changed.',
+    howTo: [
+      'Pick a River Stretch from the list.',
+      'Pick an Earlier image and a Recent image, or keep the preloaded demo pair.',
+      'Click the run button to start the change analysis.',
+      'Look at the highlighted areas and the change score. A high score means more change.',
+    ],
     actionLabel: 'Run Satellite Analysis',
   },
   {
-    title: '4. Mining Permission Verification & Risk Explanation',
+    title: '4. Mining Zones: Is Mining Allowed Here?',
     nav: 'zones',
     description:
-      'Compare flagged coordinates against GeoJSON mining boundaries (or upload custom GeoJSON polygons) and inspect the transparent 0–100 multi-factor risk breakdown.',
+      'This page checks if a point is inside an approved mining area, or near one.',
+    howTo: [
+      'Type a Latitude and a Longitude, or click "Locate" on a site in another page.',
+      'Set the Buffer in metres to check the area around the point.',
+      'Click the check button to see the result: inside an approved boundary, outside it, or needs manual check.',
+      'Upload a GeoJSON file if you want to test your own boundary data.',
+    ],
     actionLabel: 'Inspect Mining Zones',
   },
   {
-    title: '5. Detection Reports, Status Triage & Evidence PDF',
+    title: '5. Detection Reports and Evidence PDF',
     nav: 'reports',
     description:
-      'Open a detection dossier, inspect before/after/overlay imagery, update the inspection status in the database, and download a formatted PDF evidence brief.',
+      'This page shows the full details of each flagged site, with images and the risk breakdown.',
+    howTo: [
+      'Click a site in the list on the left.',
+      'Look at the Before, After and Overlay images, and read the risk reasons.',
+      'Change the inspection status and add a note when a reviewer checks the site.',
+      'Click the PDF button to download an evidence brief.',
+    ],
     actionLabel: 'Open Detection Reports',
   },
   {
-    title: '6. Environmental Impact Indicators',
+    title: '6. Environmental Indicators',
     nav: 'environmental',
     description:
-      'Track remotely observed exposed sand-area trends, channel shift indicators, and bank erosion proxies over multi-month observation windows.',
+      'This page shows changes in the river over time, such as exposed sand, channel shift and bank erosion.',
+    howTo: [
+      'Pick a river stretch to see its trend cards.',
+      'Compare the latest values with the earlier dates in the table.',
+      'Use this page as extra context for a flagged site, not as proof of illegal mining.',
+    ],
     actionLabel: 'View Environmental Monitoring',
   },
   {
-    title: '7. Review-Gated Alerts & Notification History',
+    title: '7. Evidence Centre',
+    nav: 'evidence',
+    description:
+      'This page collects all proof for one site in one place: images, source details and review status.',
+    howTo: [
+      'Pick a detection record from the list.',
+      'Read the analysis and source metadata.',
+      'Check the boundary result and the inspection status.',
+      'Use this page before you approve an alert.',
+    ],
+    actionLabel: 'Open Evidence Centre',
+  },
+  {
+    title: '8. Alerts: Send After Review',
     nav: 'alerts',
     description:
-      'Draft an alert from a detection, approve it explicitly, and inspect simulated SMS/email history. Demo notifications are clearly marked as not sent.',
+      'This page creates alerts. An alert goes out only after a person approves it.',
+    howTo: [
+      'Pick a detection record and add a reviewer note.',
+      'Click the button to draft the alert.',
+      'Type a reviewer name, then click Approve to allow the alert.',
+      'Open the Notification history to see past alerts. In demo mode, the app does not send real SMS or email.',
+    ],
     actionLabel: 'Open Alerts',
+  },
+  {
+    title: 'Demo Notice',
+    nav: 'about',
+    description:
+      'You have reached the end of the guide.',
+    howTo: [
+      'All data in this demo is synthetic. Rivers, images, alerts and mining areas are sample data for testing only.',
+      'The app helps you find sites that need a check. It does not prove that mining is illegal.',
+      'Open the About page for more details on how the app works.',
+    ],
+    actionLabel: 'Open About',
   },
 ];
 
@@ -65,14 +151,15 @@ export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose,
   if (!open) return null;
 
   const step = DEMO_STEPS[stepIdx];
+  const isLast = stepIdx === DEMO_STEPS.length - 1;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-      <div className="w-full max-w-2xl rounded-xl bg-white border border-emerald-300 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl bg-white border border-emerald-300 shadow-2xl overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
             <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-700">
-              INNOVATHON 2026 · Guided 3–5 Min Demonstration Path
+              Demo Guide · Step {stepIdx + 1} of {DEMO_STEPS.length}
             </span>
             <h2 className="text-lg font-semibold text-slate-900 mt-0.5">{step.title}</h2>
           </div>
@@ -85,7 +172,7 @@ export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose,
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 overflow-y-auto">
           <div className="flex items-center gap-2">
             {DEMO_STEPS.map((s, idx) => (
               <button
@@ -95,13 +182,26 @@ export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose,
                   idx === stepIdx ? 'bg-emerald-500' : idx < stepIdx ? 'bg-emerald-500' : 'bg-slate-100'
                 }`}
                 title={s.title}
+                aria-label={s.title}
               />
             ))}
           </div>
 
           <p className="text-sm text-slate-700 leading-relaxed">{step.description}</p>
 
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+          <div className="p-3.5 rounded-lg bg-emerald-50/60 border border-emerald-200">
+            <div className="text-xs font-semibold text-emerald-800 mb-2">How to use this page</div>
+            <ul className="space-y-1.5">
+              {step.howTo.map((line, i) => (
+                <li key={i} className="flex items-start gap-2 text-xs text-slate-700 leading-relaxed">
+                  <Check className="w-3.5 h-3.5 text-emerald-600 mt-0.5 shrink-0" />
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
             <strong className="text-slate-800">Demonstration Notice:</strong> All preloaded Tamil Nadu river corridors,
             satellite imagery pairs, environmental indicators, alerts, and mining lease polygons are synthetic
             demonstration data designed for reproducible evaluation without external API credentials.
@@ -117,7 +217,7 @@ export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose,
                 Previous
               </button>
               <button
-                disabled={stepIdx === DEMO_STEPS.length - 1}
+                disabled={isLast}
                 onClick={() => setStepIdx((i) => Math.min(DEMO_STEPS.length - 1, i + 1))}
                 className="px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-40"
               >
@@ -125,23 +225,25 @@ export const GuidedDemoModal: React.FC<GuidedDemoModalProps> = ({ open, onClose,
               </button>
             </div>
 
-            <button
-              onClick={() => {
-                onNavigate(step.nav);
-                onClose();
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
-            >
-              {stepIdx === DEMO_STEPS.length - 1 ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4" /> {step.actionLabel}
-                </>
-              ) : (
-                <>
-                  {step.actionLabel} <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
+            {step.actionLabel && (
+              <button
+                onClick={() => {
+                  if (step.nav) onNavigate(step.nav);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+              >
+                {isLast ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" /> {step.actionLabel}
+                  </>
+                ) : (
+                  <>
+                    {step.actionLabel} <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>
