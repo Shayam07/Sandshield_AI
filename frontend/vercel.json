@@ -5,6 +5,10 @@
       "destination": "https://sandshield-ai.onrender.com/api/:path*"
     },
     {
+      "source": "/health",
+      "destination": "https://sandshield-ai.onrender.com/health"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

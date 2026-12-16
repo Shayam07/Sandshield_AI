@@ -24,13 +24,28 @@ export function App() {
   const [refreshToken, setRefreshToken] = useState(0);
 
   useEffect(() => {
-    api
-      .health()
-      .then((h) => {
-        setBackendHealthy(h.status === 'healthy');
-        setDemoMode(h.demo_mode);
-      })
-      .catch(() => setBackendHealthy(false));
+    let cancelled = false;
+    let timer: number | undefined;
+    const check = (attempt: number) => {
+      api
+        .health()
+        .then((h) => {
+          if (cancelled) return;
+          setBackendHealthy(h.status === 'healthy');
+          setDemoMode(h.demo_mode);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setBackendHealthy(false);
+          // The free Render backend can sleep. Retry while it wakes up.
+          if (attempt < 5) timer = window.setTimeout(() => check(attempt + 1), 10000);
+        });
+    };
+    check(0);
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
   }, [refreshToken]);
 
   const openReportForDetection = (det: DetectionRecord) => {
