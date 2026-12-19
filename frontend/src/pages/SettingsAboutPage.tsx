@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  LogIn,
+  LogOut,
   Mail,
   MapPin,
   MessageSquare,
@@ -10,9 +12,10 @@ import {
   Server,
   ShieldCheck,
   Trash2,
+  UserRound,
 } from 'lucide-react';
-import { api } from '../api/client';
-import type { AlertRecipient, AppSettings, RegionSettings } from '../types';
+import { api, getStoredUser } from '../api/client';
+import type { AlertRecipient, AppSettings, AuthUser, RegionSettings } from '../types';
 
 interface SettingsPageProps {
   onDemoReset: () => void;
@@ -51,6 +54,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [demoResetting, setDemoResetting] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(getStoredUser());
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' });
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
 
   const [newRecipient, setNewRecipient] = useState({
     display_name: '',
@@ -240,6 +248,36 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
     }
   };
 
+  const handleAuth = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const res =
+        authMode === 'login'
+          ? await api.login({ email: authForm.email, password: authForm.password })
+          : await api.register({
+              name: authForm.name,
+              email: authForm.email,
+              password: authForm.password,
+            });
+      setAuthUser(res.user);
+      setActor(res.user.name);
+      setAuthForm({ name: '', email: '', password: '' });
+      setMessage('Signed in. Write actions will use your account name.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = () => {
+    api.logout();
+    setAuthUser(null);
+    setMessage('Signed out.');
+  };
+
   if (!settings) {
     return <div className={cardCls}>{error ? <p className="text-sm text-rose-700">{error}</p> : 'Loading settings…'}</div>;
   }
@@ -277,6 +315,78 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDemoReset }) => {
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> {message}
         </div>
       )}
+
+      <section className={cardCls}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">Reviewer account</h3>
+            <p className="text-[11px] text-slate-600 mt-1">
+              In production, write actions need a signed-in account. Demo mode works without sign-in.
+            </p>
+          </div>
+          {authUser ? (
+            <div className="flex items-center gap-3 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800">
+                <UserRound className="w-3.5 h-3.5" /> {authUser.name} · {authUser.role}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sign out
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleAuth} className="flex flex-wrap items-center gap-2">
+              {authMode === 'register' && (
+                <input
+                  className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900"
+                  placeholder="Name"
+                  value={authForm.name}
+                  onChange={(e) => setAuthForm((p) => ({ ...p, name: e.target.value }))}
+                  required
+                />
+              )}
+              <input
+                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900"
+                placeholder="Email"
+                type="email"
+                value={authForm.email}
+                onChange={(e) => setAuthForm((p) => ({ ...p, email: e.target.value }))}
+                required
+              />
+              <input
+                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900"
+                placeholder="Password"
+                type="password"
+                value={authForm.password}
+                onChange={(e) => setAuthForm((p) => ({ ...p, password: e.target.value }))}
+                required
+              />
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <LogIn className="w-3.5 h-3.5" />{' '}
+                {authBusy ? 'Working…' : authMode === 'login' ? 'Sign in' : 'Create account'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode(authMode === 'login' ? 'register' : 'login');
+                  setAuthError(null);
+                }}
+                className="text-[11px] text-emerald-700 underline"
+              >
+                {authMode === 'login' ? 'Create account' : 'Use sign in'}
+              </button>
+            </form>
+          )}
+        </div>
+        {authError && <p className="text-xs text-rose-700 mt-2">{authError}</p>}
+      </section>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div className="xl:col-span-2 space-y-6">

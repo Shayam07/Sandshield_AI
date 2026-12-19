@@ -4,6 +4,7 @@ import type {
   AlertNotification,
   AlertRecipient,
   AppSettings,
+  AuthUser,
   AppSettingsUpdate,
   CompareAnalysisResponse,
   DetectionRecord,
@@ -20,6 +21,44 @@ import type {
 } from '../types';
 export const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 export const API_BASE = `${API_ORIGIN}/api`;
+
+const AUTH_TOKEN_KEY = 'sandshield-auth-token';
+const AUTH_USER_KEY = 'sandshield-auth-user';
+
+export function getAuthToken(): string {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function getStoredUser(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(AUTH_USER_KEY);
+    return raw ? (JSON.parse(raw) as AuthUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeAuth(token: string, user: AuthUser) {
+  try {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearAuth() {
+  try {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem(AUTH_USER_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function mediaUrl(path: string): string {
   if (!path) return '';
@@ -60,7 +99,12 @@ function formatErrorDetail(detail: unknown, fallback: string): string {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_ORIGIN}${url}`, init);
+  const token = getAuthToken();
+  const headers = new Headers(init?.headers);
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(`${API_ORIGIN}${url}`, { ...init, headers });
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
@@ -76,19 +120,27 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  register: (payload: { name: string; email: string; password: string; role?: string }) =>
-    requestJson<AuthResponse>('/api/auth/register', {
+  register: async (payload: { name: string; email: string; password: string; role?: string }) => {
+    const res = await requestJson<AuthResponse>('/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-    }),
+    });
+    storeAuth(res.token, res.user);
+    return res;
+  },
 
-  login: (payload: { email: string; password: string }) =>
-    requestJson<AuthResponse>('/api/auth/login', {
+  login: async (payload: { email: string; password: string }) => {
+    const res = await requestJson<AuthResponse>('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-    }),
+    });
+    storeAuth(res.token, res.user);
+    return res;
+  },
+
+  logout: () => clearAuth(),
 
   health: () => requestJson<{ status: string; service: string; version: string; demo_mode: boolean }>('/api/status'),
 
@@ -110,6 +162,21 @@ export const api = {
   },
 
   getRivers: () => requestJson<RiverStretch[]>('/api/rivers'),
+
+  createRiver: (payload: {
+    name: string;
+    river_name: string;
+    district: string;
+    center_lat: number;
+    center_lng: number;
+    size_km: number;
+    description?: string;
+  }) =>
+    requestJson<RiverStretch>('/api/rivers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 
   getObservations: (riverStretchId?: number) => {
     const qs = riverStretchId ? `?river_stretch_id=${riverStretchId}` : '';

@@ -320,7 +320,8 @@ class BaselineCVChangeDetector(BaseChangeDetector):
                 raw_conf -= 12.0
             statistical_confidence = round(float(np.clip(raw_conf, 25.0, 91.0)), 1)
         else:
-            statistical_confidence = 78.0 if cloud_glint_pct < 5.0 else 54.0
+            # No detected change means no evidence signal; do not report high confidence.
+            statistical_confidence = 0.0
 
         # Render Heatmap PNG
         norm_heat = np.clip((combined_score / max(threshold * 2.4, 60.0)) * 255.0, 0, 255).astype(np.uint8)

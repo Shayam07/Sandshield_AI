@@ -9,13 +9,13 @@ class Settings(BaseSettings):
     APP_NAME: str = "SandShield AI"
     APP_VERSION: str = "1.0.0"
     APP_ENV: str = "development"
-    DEMO_MODE: bool = True
+    DEMO_MODE: bool = False
     DATABASE_URL: str = f"sqlite:///{(BASE_DIR / 'storage' / 'sandshield.db').as_posix()}"
     STORAGE_DIR: str = str(BASE_DIR / "storage")
     MAX_UPLOAD_MB: int = 15
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173"
-    # Regex for extra allowed origins, e.g. all Vercel deployment URLs.
-    CORS_ORIGIN_REGEX: str = r"https://[a-z0-9-]+\.vercel\.app"
+    # Optional regex for extra allowed origins. Empty by default; list exact origins in CORS_ORIGINS.
+    CORS_ORIGIN_REGEX: str = ""
 
     # Optional Copernicus Data Space Ecosystem (Sentinel Hub) OAuth2 credentials.
     # Demo Mode works without them; live Sentinel-2 acquisition needs both values.
@@ -82,8 +82,9 @@ class Settings(BaseSettings):
     WHATSAPP_PROVIDER: str = "disabled"  # disabled | twilio
     TWILIO_WHATSAPP_FROM: str = "+14155238886"
 
-    # Login tokens are signed with this secret. Set a private value in production.
-    AUTH_SECRET: str = "sandshield-demo-auth-secret-change-me"
+    # Login tokens are signed with this secret. When empty, a random secret is
+    # generated for the running process. Set a fixed private value in production.
+    AUTH_SECRET: str = ""
 
     # Email provider: SMTP via Python standard library. Credentials are env-only.
     EMAIL_PROVIDER: str = "disabled"  # disabled | smtp

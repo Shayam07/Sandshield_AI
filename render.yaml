@@ -6,30 +6,41 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
+    # A persistent disk keeps SQLite and stored images after restarts.
+    # Render disks need an instance type that supports them.
+    disk:
+      name: sandshield-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
+      - key: DATABASE_URL
+        value: sqlite:////var/data/sandshield.db
+      - key: STORAGE_DIR
+        value: /var/data
       - key: APP_ENV
         value: production
       - key: DEMO_MODE
-        value: "true"
+        value: "false"
       - key: MAX_UPLOAD_MB
         value: "15"
       - key: CORS_ORIGINS
         value: https://sandshield-ai.vercel.app,http://localhost:5173
-      - key: CORS_ORIGIN_REGEX
-        value: https://[a-z0-9-]+\.vercel\.app
       # Live Sentinel-2 access (optional). Add the values in the Render dashboard.
       - key: SENTINEL_CLIENT_ID
         sync: false
       - key: SENTINEL_CLIENT_SECRET
         sync: false
-      # Real WhatsApp alerts through Twilio WhatsApp. Values are set in the Render dashboard.
+      # Optional WhatsApp alerts. Off by default; set twilio and add the values
+      # in the Render dashboard only when real sending is required.
       - key: WHATSAPP_PROVIDER
-        value: twilio
+        value: disabled
       - key: TWILIO_WHATSAPP_FROM
-        value: "+14155238886"
+        sync: false
       - key: TWILIO_ACCOUNT_SID
         sync: false
       - key: TWILIO_AUTH_TOKEN
         sync: false
       - key: AUTH_SECRET
+        generateValue: true
+      - key: NOTIFICATIONS_ADMIN_TOKEN
         generateValue: true

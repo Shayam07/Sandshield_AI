@@ -1,4 +1,5 @@
 import json
+import math
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,6 +9,9 @@ import uuid
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from shapely.geometry import Point, shape
+from shapely.ops import nearest_points
 
 from app.core.config import settings
 from app.db.database import get_db
@@ -49,6 +53,7 @@ from app.schemas.schemas import (
     RiskAssessmentOut,
     RiskFactorItem,
     RiskWeights,
+    RiverStretchCreate,
     RiverStretchOut,
     SatelliteObservationOut,
     StatusUpdateRequest,
@@ -61,6 +66,7 @@ from app.services.demo_seed import seed_demo_data
 from app.services import auth_service, notification_service, settings_service
 from app.services.pdf_service import generate_evidence_pdf
 from app.services.permission_service import (
+    approx_meters_distance,
     validate_and_extract_geojson_zones,
     verify_location_against_zones,
 )
@@ -83,15 +89,47 @@ def _user_to_out(user: User) -> UserOut:
     )
 
 
+SELF_REGISTER_ROLES = {"Reviewer", "Field Officer", "Analyst"}
+
+
+def require_actor(
+    authorization: Optional[str] = Header(default=None, alias="Authorization"),
+    x_admin_actor: Optional[str] = Header(default=None, alias="X-Admin-Actor"),
+    db: Session = Depends(get_db),
+) -> str:
+    """Return the signed-in user's name. Demo mode allows local use without sign-in.
+
+    In production (DEMO_MODE=false), write routes need a valid Bearer token from
+    /api/auth/login or /api/auth/register.
+    """
+    token = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    if token:
+        user_id = auth_service.decode_token(token)
+        if user_id is not None:
+            user = db.query(User).filter(User.id == user_id).first()
+            if user:
+                return user.name
+    if settings.DEMO_MODE:
+        return (x_admin_actor or "").strip() or "Demo Reviewer"
+    raise HTTPException(
+        status_code=401,
+        detail="Sign in with a valid account to perform this action.",
+    )
+
+
 @router.post("/api/auth/register", response_model=AuthResponse, status_code=201)
 def register_user(payload: UserRegister, db: Session = Depends(get_db)):
-    existing = db.query(User).filter(User.email == payload.email).first()
+    email = payload.email.strip().lower()
+    existing = db.query(User).filter(User.email == email).first()
     if existing:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    requested_role = (payload.role or "").strip()
     user = User(
-        email=payload.email,
+        email=email,
         name=payload.name.strip(),
-        role=(payload.role or "Reviewer").strip() or "Reviewer",
+        role=requested_role if requested_role in SELF_REGISTER_ROLES else "Reviewer",
         password_hash=auth_service.hash_password(payload.password),
     )
     db.add(user)
@@ -382,6 +420,62 @@ def list_rivers(db: Session = Depends(get_db)):
     return result
 
 
+@router.post("/api/rivers", response_model=RiverStretchOut, status_code=201)
+def create_river_stretch(
+    payload: RiverStretchCreate,
+    actor: str = Depends(require_actor),
+    db: Session = Depends(get_db),
+):
+    """Create a live monitoring stretch around a center point."""
+    half = payload.size_km / 2.0
+    lat_delta = half / 111.32
+    lng_delta = half / (111.32 * max(0.1, math.cos(math.radians(payload.center_lat))))
+    west = round(payload.center_lng - lng_delta, 6)
+    east = round(payload.center_lng + lng_delta, 6)
+    south = round(payload.center_lat - lat_delta, 6)
+    north = round(payload.center_lat + lat_delta, 6)
+    ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
+    code = f"LIVE-{uuid.uuid4().hex[:6].upper()}"
+    stretch = RiverStretch(
+        code=code,
+        name=payload.name.strip(),
+        river_name=payload.river_name.strip(),
+        district=payload.district.strip(),
+        state=payload.state.strip(),
+        length_km=round(payload.size_km, 2),
+        monitored_area_sq_km=round(payload.size_km * payload.size_km, 2),
+        center_lat=payload.center_lat,
+        center_lng=payload.center_lng,
+        geometry_geojson=json.dumps(
+            {"type": "LineString", "coordinates": [[west, payload.center_lat], [east, payload.center_lat]]}
+        ),
+        boundary_geojson=json.dumps({"type": "Polygon", "coordinates": [ring]}),
+        description=payload.description.strip() or f"Live monitoring stretch added by {actor}.",
+        is_demo=False,
+    )
+    db.add(stretch)
+    db.commit()
+    db.refresh(stretch)
+    return RiverStretchOut(
+        id=stretch.id,
+        code=stretch.code,
+        name=stretch.name,
+        river_name=stretch.river_name,
+        district=stretch.district,
+        state=stretch.state,
+        length_km=stretch.length_km,
+        monitored_area_sq_km=stretch.monitored_area_sq_km,
+        center_lat=stretch.center_lat,
+        center_lng=stretch.center_lng,
+        geometry_geojson=json.loads(stretch.geometry_geojson),
+        boundary_geojson=json.loads(stretch.boundary_geojson),
+        description=stretch.description,
+        is_demo=stretch.is_demo,
+        detection_count=0,
+        high_priority_count=0,
+    )
+
+
 @router.get("/api/observations", response_model=List[SatelliteObservationOut])
 def list_observations(
     river_stretch_id: Optional[int] = Query(default=None),
@@ -420,6 +514,7 @@ def satellite_status():
 @router.post("/api/satellite/acquire", response_model=SentinelAcquireResponse)
 def acquire_sentinel_observations(
     payload: SentinelAcquireRequest,
+    actor: str = Depends(require_actor),
     db: Session = Depends(get_db),
 ):
     """Fetch a real Sentinel-2 L2A before/after pair and store both as observations.
@@ -448,8 +543,8 @@ def acquire_sentinel_observations(
     images_dir = settings.storage_path / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
 
-    scenes: List[SentinelSceneInfo] = []
-    created: List[SatelliteObservationOut] = []
+    # Fetch both scenes first, so a failed second scene leaves no orphan image or row.
+    fetched: List[Dict[str, Any]] = []
     for start, end, label in windows:
         try:
             png_bytes, meta = sentinel_service.fetch_true_colour(
@@ -464,69 +559,86 @@ def acquire_sentinel_observations(
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except sentinel_service.SentinelFetchError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+        fetched.append({"png": png_bytes, "meta": meta, "label": label, "start": start, "end": end})
 
-        run_id = uuid.uuid4().hex[:8]
-        filename = f"s2_{stretch.code.lower()}_{label}_{run_id}.png"
-        (images_dir / filename).write_bytes(png_bytes)
+    scenes: List[SentinelSceneInfo] = []
+    created: List[SatelliteObservationOut] = []
+    written_files: List[Path] = []
+    try:
+        for item in fetched:
+            png_bytes = item["png"]
+            meta = item["meta"]
+            label = item["label"]
+            run_id = uuid.uuid4().hex[:8]
+            filename = f"s2_{stretch.code.lower()}_{label}_{run_id}.png"
+            (images_dir / filename).write_bytes(png_bytes)
+            written_files.append(images_dir / filename)
 
-        obs = SatelliteObservation(
-            obs_code=f"OBS-S2-{stretch.code}-{meta['acquisition_date']}-{run_id.upper()}",
-            river_stretch_id=stretch.id,
-            sensor=meta.get("sensor") or sentinel_service.SENSOR_LABEL,
-            acquisition_date=meta["acquisition_date"],
-            cloud_cover_pct=meta["cloud_cover_pct"],
-            resolution_m=sentinel_service.RESOLUTION_M,
-            image_filename=filename,
-            width_px=512,
-            height_px=512,
-            bbox_geojson=json.dumps(
-                {
-                    "type": "Polygon",
-                    "coordinates": [
-                        [
-                            [bbox[0], bbox[1]],
-                            [bbox[2], bbox[1]],
-                            [bbox[2], bbox[3]],
-                            [bbox[0], bbox[3]],
-                            [bbox[0], bbox[1]],
-                        ]
-                    ],
-                }
-            ),
-            data_source=meta.get("data_source") or sentinel_service.DATA_SOURCE_LABEL,
-            is_demo=False,
-        )
-        db.add(obs)
-        db.flush()
-        created.append(
-            SatelliteObservationOut(
-                id=obs.id,
-                obs_code=obs.obs_code,
-                river_stretch_id=obs.river_stretch_id,
-                sensor=obs.sensor,
-                acquisition_date=obs.acquisition_date,
-                cloud_cover_pct=obs.cloud_cover_pct,
-                resolution_m=obs.resolution_m,
-                image_url=f"/api/media/images/{obs.image_filename}",
-                width_px=obs.width_px,
-                height_px=obs.height_px,
-                bbox_geojson=json.loads(obs.bbox_geojson) if obs.bbox_geojson else None,
-                data_source=obs.data_source,
-                is_demo=obs.is_demo,
-            )
-        )
-        scenes.append(
-            SentinelSceneInfo(
-                scene_id=meta["scene_id"],
+            obs = SatelliteObservation(
+                obs_code=f"OBS-S2-{stretch.code}-{meta['acquisition_date']}-{run_id.upper()}",
+                river_stretch_id=stretch.id,
+                sensor=meta.get("sensor") or sentinel_service.SENSOR_LABEL,
                 acquisition_date=meta["acquisition_date"],
                 cloud_cover_pct=meta["cloud_cover_pct"],
-                bbox=bbox,
-                window=[start, end],
-                scene_found_by_catalog=meta["scene_found_by_catalog"],
+                resolution_m=sentinel_service.RESOLUTION_M,
+                image_filename=filename,
+                width_px=512,
+                height_px=512,
+                bbox_geojson=json.dumps(
+                    {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [
+                                [bbox[0], bbox[1]],
+                                [bbox[2], bbox[1]],
+                                [bbox[2], bbox[3]],
+                                [bbox[0], bbox[3]],
+                                [bbox[0], bbox[1]],
+                            ]
+                        ],
+                    }
+                ),
+                data_source=meta.get("data_source") or sentinel_service.DATA_SOURCE_LABEL,
+                is_demo=False,
             )
-        )
-
-    db.commit()
+            db.add(obs)
+            db.flush()
+            created.append(
+                SatelliteObservationOut(
+                    id=obs.id,
+                    obs_code=obs.obs_code,
+                    river_stretch_id=obs.river_stretch_id,
+                    sensor=obs.sensor,
+                    acquisition_date=obs.acquisition_date,
+                    cloud_cover_pct=obs.cloud_cover_pct,
+                    resolution_m=obs.resolution_m,
+                    image_url=f"/api/media/images/{obs.image_filename}",
+                    width_px=obs.width_px,
+                    height_px=obs.height_px,
+                    bbox_geojson=json.loads(obs.bbox_geojson) if obs.bbox_geojson else None,
+                    data_source=obs.data_source,
+                    is_demo=obs.is_demo,
+                )
+            )
+            scenes.append(
+                SentinelSceneInfo(
+                    scene_id=meta["scene_id"],
+                    acquisition_date=meta["acquisition_date"],
+                    cloud_cover_pct=meta["cloud_cover_pct"],
+                    bbox=bbox,
+                    window=[item["start"], item["end"]],
+                    scene_found_by_catalog=meta["scene_found_by_catalog"],
+                )
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        for path in written_files:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
 
     limitations = [
         "True-colour surface reflectance only; no atmospheric correction beyond the L2A product.",
@@ -552,6 +664,72 @@ def _parse_iso_date(value: str):
     from datetime import date
 
     return date.fromisoformat(value)
+
+
+def _region_center_from_bbox(bbox_json, region, dims) -> Optional[tuple]:
+    """Map the largest change region's pixel centre to lat/lng inside the scene bbox."""
+    if not bbox_json:
+        return None
+    bbox = json.loads(bbox_json) if isinstance(bbox_json, str) else bbox_json
+    coords = []
+
+    def collect(node):
+        if isinstance(node, (list, tuple)) and len(node) >= 2 and all(
+            isinstance(v, (int, float)) for v in node[:2]
+        ):
+            coords.append(node[:2])
+        elif isinstance(node, (list, tuple)):
+            for child in node:
+                collect(child)
+
+    collect(bbox.get("coordinates", []))
+    if not coords:
+        return None
+    lngs = [c[0] for c in coords]
+    lats = [c[1] for c in coords]
+    minx, maxx = min(lngs), max(lngs)
+    miny, maxy = min(lats), max(lats)
+    width, height = dims
+    if width <= 0 or height <= 0:
+        return None
+    x, y, bw, bh = region["bbox"]
+    fx = (x + bw / 2.0) / width
+    fy = (y + bh / 2.0) / height
+    lng = minx + fx * (maxx - minx)
+    lat = maxy - fy * (maxy - miny)
+    return round(lat, 6), round(lng, 6)
+
+
+def _channel_distance_m(latitude: float, longitude: float, stretch) -> Optional[float]:
+    if stretch is None:
+        return None
+    try:
+        geom = shape(json.loads(stretch.geometry_geojson))
+        if geom.is_empty:
+            return None
+        p1, p2 = nearest_points(Point(longitude, latitude), geom)
+        return round(approx_meters_distance(p1.y, p1.x, p2.y, p2.x), 1)
+    except Exception:
+        return None
+
+
+def _estimate_cloud_glint(det: DetectionRecord) -> float:
+    try:
+        import numpy as np
+        from PIL import Image as PILImage
+
+        images_dir = settings.storage_path / "images"
+        values = []
+        for name in (det.before_image_file, det.after_image_file):
+            path = images_dir / name
+            if not path.exists():
+                continue
+            with PILImage.open(path) as im:
+                arr = np.array(im.convert("RGB"), dtype=np.uint8)
+            values.append(float(np.mean(detector._cloud_glint_mask(arr)) * 100.0))
+        return round(max(values), 2) if values else 0.0
+    except Exception:
+        return 0.0
 
 
 @router.get("/api/mining-zones", response_model=List[MiningZoneOut])
@@ -580,6 +758,7 @@ def list_mining_zones(db: Session = Depends(get_db)):
 @router.post("/api/mining-zones/upload", response_model=List[MiningZoneOut])
 async def upload_mining_zones(
     file: UploadFile = File(...),
+    actor: str = Depends(require_actor),
     db: Session = Depends(get_db),
 ):
     if not file.filename or not file.filename.lower().endswith((".geojson", ".json")):
@@ -663,14 +842,17 @@ async def compare_satellite_images(
     after_date: str = Form(default="2026-03-18"),
     gsd_meters: float = Form(default=10.0),
     sensitivity: float = Form(default=0.55),
-    channel_distance_m: float = Form(default=85.0),
+    channel_distance_m: Optional[float] = Form(default=None),
     save_as_detection: bool = Form(default=True),
+    actor: str = Depends(require_actor),
     db: Session = Depends(get_db),
 ):
     images_dir = settings.storage_path / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
 
     is_demo_run = False
+    obs_bbox_geojson = None
+    stretch_row = None
     if before_image is not None and after_image is not None:
         before_bytes = await before_image.read()
         after_bytes = await after_image.read()
@@ -693,6 +875,7 @@ async def compare_satellite_images(
         before_date = obs1.acquisition_date
         after_date = obs2.acquisition_date
         gsd_meters = obs1.resolution_m
+        obs_bbox_geojson = obs1.bbox_geojson
         is_demo_run = obs1.is_demo or obs2.is_demo
         if river_stretch_id is None:
             river_stretch_id = obs1.river_stretch_id
@@ -705,38 +888,74 @@ async def compare_satellite_images(
     if river_stretch_id is not None:
         rs = db.query(RiverStretch).filter(RiverStretch.id == river_stretch_id).first()
         if rs:
+            stretch_row = rs
             river_name = rs.river_name
             district = rs.district
             if location_name == "Custom Surveillance Site":
                 location_name = f"{rs.river_name} — {rs.district} Analysis"
 
+    if not (0.5 <= gsd_meters <= 100.0):
+        raise HTTPException(
+            status_code=400,
+            detail="GSD must be between 0.5 and 100 meters per pixel.",
+        )
+
     try:
-        cv_res = detector.analyze(
-            before_bytes=before_bytes,
-            after_bytes=after_bytes,
-            output_dir=images_dir,
-            gsd_meters=max(0.5, min(100.0, gsd_meters)),
-            sensitivity=sensitivity,
+        cv_res = await run_in_threadpool(
+            lambda: detector.analyze(
+                before_bytes=before_bytes,
+                after_bytes=after_bytes,
+                output_dir=images_dir,
+                gsd_meters=gsd_meters,
+                sensitivity=sensitivity,
+            )
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # Use the largest change region's geo position when the observation has a bbox.
+    if obs_bbox_geojson and cv_res.regions:
+        geo_center = _region_center_from_bbox(
+            obs_bbox_geojson, cv_res.regions[0], cv_res.validation.before_dimensions
+        )
+        if geo_center:
+            latitude, longitude = geo_center
+
     zones = db.query(MiningZone).all()
     perm_res = verify_location_against_zones(latitude, longitude, zones, radius_m=220.0)
     hist_count = db.query(DetectionRecord).filter(DetectionRecord.river_name == river_name).count()
+    if river_stretch_id is not None:
+        obs_count = (
+            db.query(SatelliteObservation)
+            .filter(SatelliteObservation.river_stretch_id == river_stretch_id)
+            .count()
+        )
+        repeated_observations = min(4, max(1, obs_count))
+    else:
+        repeated_observations = max(1, min(4, hist_count + 1))
+    computed_channel = _channel_distance_m(latitude, longitude, stretch_row)
+    effective_channel_distance = (
+        channel_distance_m
+        if channel_distance_m is not None
+        else (computed_channel if computed_channel is not None else 75.0)
+    )
+    thresholds = settings_service.settings_to_dict(
+        settings_service.get_or_create_settings(db)
+    )["alert_thresholds"]
     risk_res = compute_explainable_risk(
         change_area_m2=cv_res.estimated_area_m2,
-        repeated_observations=max(1, min(4, hist_count + 1)),
-        distance_from_channel_m=channel_distance_m,
+        repeated_observations=repeated_observations,
+        distance_from_channel_m=effective_channel_distance,
         permission_status=perm_res["status"],
         historical_suspicious_count=hist_count,
         statistical_confidence=cv_res.statistical_confidence,
         cloud_glint_pct=cv_res.validation.cloud_glint_pct,
+        thresholds=thresholds,
     )
 
     saved_detection: Optional[DetectionOut] = None
     if save_as_detection:
-        det_code = f"DET-2026-{uuid.uuid4().hex[:5].upper()}"
+        det_code = f"DET-{datetime.now(timezone.utc).year}-{uuid.uuid4().hex[:5].upper()}"
         det = DetectionRecord(
             detection_code=det_code,
             river_stretch_id=river_stretch_id,
@@ -866,6 +1085,7 @@ def get_detection(detection_id: int, db: Session = Depends(get_db)):
 def update_detection_status(
     detection_id: int,
     payload: StatusUpdateRequest,
+    actor: str = Depends(require_actor),
     db: Session = Depends(get_db),
 ):
     if payload.inspection_status not in VALID_STATUSES:
@@ -878,13 +1098,17 @@ def update_detection_status(
         raise HTTPException(status_code=404, detail="Detection record not found.")
 
     prev = det.inspection_status
+    # In production the signed-in account name is recorded. Demo mode keeps the typed role.
+    reviewer = actor if (not settings.DEMO_MODE or actor != "Demo Reviewer") else payload.reviewer_role.strip()
+    if not reviewer:
+        reviewer = payload.reviewer_role
     det.inspection_status = payload.inspection_status
     db.add(
         InspectionLog(
             detection_id=det.id,
             previous_status=prev,
             new_status=payload.inspection_status,
-            reviewer_role=payload.reviewer_role,
+            reviewer_role=reviewer[:120],
             notes=payload.notes or f"Status transitioned from '{prev}' to '{payload.inspection_status}'.",
         )
     )
@@ -897,6 +1121,7 @@ def update_detection_status(
 def recalculate_detection_risk(
     detection_id: int,
     weights: RiskWeights,
+    actor: str = Depends(require_actor),
     db: Session = Depends(get_db),
 ):
     det = db.query(DetectionRecord).filter(DetectionRecord.id == detection_id).first()
@@ -904,16 +1129,31 @@ def recalculate_detection_risk(
         raise HTTPException(status_code=404, detail="Detection record not found.")
 
     hist_count = db.query(DetectionRecord).filter(DetectionRecord.river_name == det.river_name).count()
+    stretch = (
+        db.query(RiverStretch).filter(RiverStretch.id == det.river_stretch_id).first()
+        if det.river_stretch_id
+        else None
+    )
+    channel_distance = _channel_distance_m(det.latitude, det.longitude, stretch)
+    thresholds = settings_service.settings_to_dict(
+        settings_service.get_or_create_settings(db)
+    )["alert_thresholds"]
     assessment = compute_explainable_risk(
         change_area_m2=det.change_area_m2,
         repeated_observations=min(4, max(1, hist_count)),
-        distance_from_channel_m=75.0,
+        distance_from_channel_m=channel_distance if channel_distance is not None else 75.0,
         permission_status=det.permission_status,
         historical_suspicious_count=hist_count,
         statistical_confidence=det.confidence_score,
-        cloud_glint_pct=2.5,
+        cloud_glint_pct=_estimate_cloud_glint(det),
         weights=weights,
+        thresholds=thresholds,
     )
+    det.risk_score = assessment.risk_score
+    det.risk_category = assessment.risk_category
+    det.factor_breakdown_json = json.dumps([f.model_dump() for f in assessment.factors])
+    db.commit()
+    db.refresh(det)
     return assessment
 
 
@@ -964,9 +1204,15 @@ def list_environmental_metrics(
 
 
 @router.post("/api/demo/reset")
-def reset_demo_environment(db: Session = Depends(get_db)):
+def reset_demo_environment(
+    actor: str = Depends(require_actor),
+    db: Session = Depends(get_db),
+):
     seed_demo_data(db, settings.storage_path, force=True)
-    return {"status": "ok", "message": "Demonstration dataset reset cleanly."}
+    return {
+        "status": "ok",
+        "message": "Demonstration dataset reset. Live observations and detections were kept.",
+    }
 
 
 # --- Settings ----------------------------------------------------------------
@@ -1153,7 +1399,7 @@ def approve_alert(
         for channel, enabled in (
             ("sms", prefs["sms_enabled"]),
             ("email", prefs["email_enabled"]),
-            ("whatsapp", True),
+            ("whatsapp", settings.WHATSAPP_PROVIDER.lower() == "twilio"),
         )
         if enabled
     ]

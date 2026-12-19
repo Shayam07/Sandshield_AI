@@ -2,7 +2,9 @@ from datetime import datetime, timezone
 from io import BytesIO
 import json
 from pathlib import Path
+from xml.sax.saxutils import escape
 
+from PIL import Image as PILImage
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -12,6 +14,21 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from app.core.config import settings
 from app.db.models import DetectionRecord
+
+
+def _esc(value) -> str:
+    """Escape text before ReportLab parses it as Paragraph markup."""
+    return escape(str(value if value is not None else ""))
+
+
+def _fit_image(path: Path, max_w_mm: float = 55.0, max_h_mm: float = 42.0) -> RLImage:
+    """Scale an image to fit the box and keep its aspect ratio."""
+    with PILImage.open(path) as im:
+        w_px, h_px = im.size
+    max_w = max_w_mm * mm
+    max_h = max_h_mm * mm
+    scale = min(max_w / float(w_px), max_h / float(h_px))
+    return RLImage(str(path), width=w_px * scale, height=h_px * scale)
 
 
 def generate_evidence_pdf(detection: DetectionRecord, storage_dir: Path) -> bytes:
@@ -75,14 +92,14 @@ def generate_evidence_pdf(detection: DetectionRecord, storage_dir: Path) -> byte
     story.append(
         Paragraph(
             f"Protecting River Ecosystems Through Intelligent Geospatial Surveillance | "
-            f"Report ID: <b>{detection.detection_code}</b> | Generated: {generated_at}",
+            f"Report ID: <b>{_esc(detection.detection_code)}</b> | Generated: {generated_at}",
             subtitle_style,
         )
     )
 
     # Human Verification Disclaimer Banner
     disclaimer_table = Table(
-        [[Paragraph(f"<b>IMPORTANT NOTICE:</b> {settings.DISCLAIMER_TEXT} This document is an analytical triage brief and does NOT constitute official legal proof.", disclaimer_style)]],
+        [[Paragraph(f"<b>IMPORTANT NOTICE:</b> {_esc(settings.DISCLAIMER_TEXT)} This document is an analytical triage brief and does NOT constitute official legal proof.", disclaimer_style)]],
         colWidths=[178 * mm],
     )
     disclaimer_table.setStyle(
@@ -143,7 +160,10 @@ def generate_evidence_pdf(detection: DetectionRecord, storage_dir: Path) -> byte
     for label, p in img_paths:
         caption_cells.append(Paragraph(f"<b>{label}</b>", body_style))
         if p.exists():
-            img_cells.append(RLImage(str(p), width=55 * mm, height=42 * mm))
+            try:
+                img_cells.append(_fit_image(p))
+            except Exception:
+                img_cells.append(Paragraph("Image unavailable", body_style))
         else:
             img_cells.append(Paragraph("Image unavailable", body_style))
 
@@ -164,9 +184,9 @@ def generate_evidence_pdf(detection: DetectionRecord, storage_dir: Path) -> byte
 
     # Analysis Methodology & Findings
     story.append(Paragraph("3. Analysis Methodology & Findings", section_style))
-    story.append(Paragraph(f"<b>Methodology:</b> {detection.methodology}", body_style))
+    story.append(Paragraph(f"<b>Methodology:</b> {_esc(detection.methodology)}", body_style))
     story.append(Spacer(1, 3))
-    story.append(Paragraph(f"<b>Findings Summary:</b> {detection.summary}", body_style))
+    story.append(Paragraph(f"<b>Findings Summary:</b> {_esc(detection.summary)}", body_style))
 
     # Risk Factor Breakdown
     story.append(Paragraph("4. Explainable Risk Factor Breakdown", section_style))
@@ -177,7 +197,7 @@ def generate_evidence_pdf(detection: DetectionRecord, storage_dir: Path) -> byte
             [
                 f.get("label", ""),
                 f"{f.get('score', 0):.1f} / {f.get('max_score', 0):.1f}",
-                Paragraph(f.get("explanation", ""), body_style),
+                Paragraph(_esc(f.get("explanation", "")), body_style),
             ]
         )
     factor_table = Table(factor_rows, colWidths=[46 * mm, 24 * mm, 108 * mm])
@@ -201,7 +221,7 @@ def generate_evidence_pdf(detection: DetectionRecord, storage_dir: Path) -> byte
 
     # Limitations
     story.append(Paragraph("5. Limitations & Human Verification Requirement", section_style))
-    story.append(Paragraph(detection.uncertainty_notes, body_style))
+    story.append(Paragraph(_esc(detection.uncertainty_notes), body_style))
 
     doc.build(story)
     return buffer.getvalue()

@@ -6,7 +6,7 @@ import {
   Search,
   SlidersHorizontal,
 } from 'lucide-react';
-import { api, mediaUrl } from '../api/client';
+import { api, getStoredUser, mediaUrl } from '../api/client';
 import { PermissionBadge, RiskBadge, StatusBadge } from '../components/Badges';
 import { MapFocusButton } from '../components/MapFocusButton';
 import type { DetectionRecord, MapFocusTarget, RiskAssessment, RiskWeights } from '../types';
@@ -47,7 +47,9 @@ export const DetectionReportsPage: React.FC<DetectionReportsPageProps> = ({
   const [search, setSearch] = useState('');
 
   const [newStatus, setNewStatus] = useState('');
-  const [reviewerRole, setReviewerRole] = useState('District Environmental Inspector');
+  const [reviewerRole, setReviewerRole] = useState(
+    () => getStoredUser()?.name || 'District Environmental Inspector'
+  );
   const [reviewNotes, setReviewNotes] = useState('');
   const [savingStatus, setSavingStatus] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -133,6 +135,9 @@ export const DetectionReportsPage: React.FC<DetectionReportsPageProps> = ({
     try {
       const res = await api.recalculateRisk(selected.id, nextWeights);
       setSimulatedRisk(res);
+      const fresh = await api.getDetection(selected.id);
+      setSelected(fresh);
+      setDetections((prev) => prev.map((d) => (d.id === fresh.id ? fresh : d)));
     } catch {
       // ignore
     }

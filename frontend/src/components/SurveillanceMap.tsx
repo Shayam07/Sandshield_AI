@@ -139,9 +139,9 @@ export const SurveillanceMap: React.FC<SurveillanceMapProps> = ({
           />
         ) : (
           <TileLayer
-            attribution='Imagery &copy; <a href="https://s2maps.eu">Sentinel-2 cloudless</a> by EOX'
-            url="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
-            maxNativeZoom={14}
+            attribution='Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ'
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+            maxNativeZoom={16}
             maxZoom={18}
           />
         )}
@@ -165,7 +165,7 @@ export const SurveillanceMap: React.FC<SurveillanceMapProps> = ({
                   <div className="text-xs space-y-1">
                     <div className="font-semibold text-emerald-700">{s.name}</div>
                     <div>Corridor Area: {s.monitored_area_sq_km} km² · {s.length_km} km</div>
-                    <div className="text-slate-600">{s.district}, {s.state} (DEMO)</div>
+                    <div className="text-slate-600">{s.district}, {s.state}{s.is_demo ? ' (DEMO)' : ''}</div>
                   </div>
                 </Popup>
               </Polygon>
@@ -326,13 +326,16 @@ export const SurveillanceMap: React.FC<SurveillanceMapProps> = ({
 
       {/* Map Legend */}
       <div className="absolute bottom-3 left-3 z-20 bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 space-y-1 pointer-events-none">
-        <div className="font-semibold text-slate-800 mb-1">Surveillance Layers (DEMO)</div>
+        <div className="font-semibold text-slate-800 mb-1">
+          {stretches.some((s) => s.is_demo) || zones.some((z) => z.is_demo) ? 'Surveillance Layers (DEMO)' : 'Surveillance Layers'}
+        </div>
         <div className="flex items-center gap-3 flex-wrap">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3 h-0.5 bg-emerald-500 inline-block" /> River Stretch
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/50 border border-emerald-400 inline-block" /> Demo Lease
+            <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/50 border border-emerald-400 inline-block" />{' '}
+            {zones.some((z) => z.is_demo) ? 'Demo Lease' : 'Mining Lease'}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> Critical

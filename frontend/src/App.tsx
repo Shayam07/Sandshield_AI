@@ -77,6 +77,7 @@ export function App() {
         {activeNav === 'overview' && (
           <OverviewPage
             key={`ov-${refreshToken}`}
+            demoMode={demoMode}
             onNavigate={selectNav}
             onSelectDetectionForReport={openReportForDetection}
             onViewOnMap={openRecordOnMap}
@@ -94,6 +95,8 @@ export function App() {
         )}
         {activeNav === 'analysis' && (
           <SatelliteAnalysisPage
+            key={`an-${refreshToken}`}
+            demoMode={demoMode}
             onOpenDetectionReport={openReportForDetection}
             onViewOnMap={openRecordOnMap}
           />

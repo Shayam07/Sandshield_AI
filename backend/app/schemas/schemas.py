@@ -25,6 +25,17 @@ class RiverStretchOut(BaseModel):
     high_priority_count: int = 0
 
 
+class RiverStretchCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    river_name: str = Field(..., min_length=2, max_length=120)
+    district: str = Field(..., min_length=2, max_length=120)
+    state: str = Field(default="Tamil Nadu", min_length=2, max_length=120)
+    center_lat: float = Field(..., ge=-90, le=90)
+    center_lng: float = Field(..., ge=-180, le=180)
+    size_km: float = Field(default=6.0, ge=1.0, le=40.0)
+    description: str = Field(default="", max_length=600)
+
+
 class SatelliteObservationOut(BaseModel):
     id: int
     obs_code: str

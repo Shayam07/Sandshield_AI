@@ -42,8 +42,9 @@ def recipient_label(recipient: AlertRecipient) -> str:
 
 
 def evidence_link(alert: AlertNotification) -> str:
+    """Return an absolute evidence URL, or an empty string when no public base URL is set."""
     base = settings.NOTIFICATION_BASE_URL.strip().rstrip("/")
-    return f"{base}{alert.evidence_url}" if base else alert.evidence_url
+    return f"{base}{alert.evidence_url}" if base else ""
 
 
 def notification_text(alert: AlertNotification, include_evidence_link: bool = True) -> str:
@@ -55,8 +56,9 @@ def notification_text(alert: AlertNotification, include_evidence_link: bool = Tr
         f"Risk score: {alert.risk_score:.1f}/100",
         f"Detection date: {alert.detection_date}",
     ]
-    if include_evidence_link:
-        lines.append(f"Evidence: {evidence_link(alert)}")
+    link = evidence_link(alert) if include_evidence_link else ""
+    if link:
+        lines.append(f"Evidence: {link}")
     lines.append(alert.summary)
     return "\n".join(lines)
 
@@ -117,11 +119,13 @@ def send_whatsapp(
     alert: AlertNotification,
     include_evidence_link: bool = True,
 ) -> Dict[str, Any]:
-    """Send a real WhatsApp message through the Twilio WhatsApp API.
+    """Send a WhatsApp message through the Twilio WhatsApp API in production only.
 
-    Unlike SMS and email, this channel sends in demo mode too, but only after an
-    explicit human approval, and only when WHATSAPP_PROVIDER=twilio is configured.
+    Demo mode never calls a provider. Real delivery happens only after an explicit
+    human approval and when WHATSAPP_PROVIDER=twilio with credentials is configured.
     """
+    if settings.DEMO_MODE:
+        return _result(DEMO_NOT_SENT, settings.DEMO_NOTIFICATION_TEXT)
     if settings.WHATSAPP_PROVIDER.lower() != "twilio":
         return _result(
             DEMO_NOT_SENT,

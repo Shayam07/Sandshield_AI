@@ -43,8 +43,12 @@ def compute_polygon_area_ha(geom) -> float:
         return 0.0
     total_m2 = 0.0
     for poly in polys:
-        pts = [(x * m_per_deg_lon, y * m_per_deg_lat) for x, y in poly.exterior.coords]
-        total_m2 += Polygon(pts).area
+        exterior = [(x * m_per_deg_lon, y * m_per_deg_lat) for x, y in poly.exterior.coords]
+        area = Polygon(exterior).area
+        for ring in poly.interiors:
+            hole = [(x * m_per_deg_lon, y * m_per_deg_lat) for x, y in ring.coords]
+            area -= Polygon(hole).area
+        total_m2 += max(0.0, area)
     return round(total_m2 / 10000.0, 2)
 
 
@@ -131,57 +135,72 @@ def verify_location_against_zones(
 
     nearest_zone: Optional[MiningZone] = None
     nearest_dist_m: Optional[float] = None
+    inside: List[MiningZone] = []
+    overlapping: List[Tuple[MiningZone, float]] = []
 
     for zone in zones:
         geom = shape(json.loads(zone.geometry_geojson))
-        if geom.contains(pt):
-            if "expired" in zone.permit_status or "suspended" in zone.permit_status:
-                return {
-                    "status": PERMISSION_MANUAL,
-                    "matched_zone_code": zone.zone_code,
-                    "matched_zone_name": zone.name,
-                    "permit_status": zone.permit_status,
-                    "distance_to_nearest_zone_m": 0.0,
-                    "overlap_assessment": (
-                        f"Point falls inside boundary '{zone.name}' ({zone.zone_code}), whose status is "
-                        f"'{zone.permit_status}'. Authorized permit-status verification is required."
-                    ),
-                    "disclaimer": settings.DISCLAIMER_TEXT,
-                }
-            return {
-                "status": PERMISSION_WITHIN,
-                "matched_zone_code": zone.zone_code,
-                "matched_zone_name": zone.name,
-                "permit_status": zone.permit_status,
-                "distance_to_nearest_zone_m": 0.0,
-                "overlap_assessment": (
-                    f"Point falls within available boundary '{zone.name}' ({zone.zone_code}). "
-                    "Authorized review is still required to verify depth, volume, and active permit compliance."
-                ),
-                "disclaimer": settings.DISCLAIMER_TEXT,
-            }
-
-        if geom.intersects(footprint):
+        if geom.is_empty:
+            continue
+        if geom.covers(pt):
+            inside.append(zone)
+        elif geom.intersects(footprint):
             p1, p2 = nearest_points(pt, geom)
             dist_m = round(approx_meters_distance(p1.y, p1.x, p2.y, p2.x), 1)
-            return {
-                "status": PERMISSION_MANUAL,
-                "matched_zone_code": zone.zone_code,
-                "matched_zone_name": zone.name,
-                "permit_status": zone.permit_status,
-                "distance_to_nearest_zone_m": dist_m,
-                "overlap_assessment": (
-                    f"Change footprint overlaps buffer (~{dist_m} m) near boundary '{zone.name}' ({zone.zone_code}). "
-                    "Georeferencing uncertainty or boundary spill requires manual verification."
-                ),
-                "disclaimer": settings.DISCLAIMER_TEXT,
-            }
+            overlapping.append((zone, dist_m))
 
         p1, p2 = nearest_points(pt, geom)
         dist_m = approx_meters_distance(p1.y, p1.x, p2.y, p2.x)
         if nearest_dist_m is None or dist_m < nearest_dist_m:
             nearest_dist_m = dist_m
             nearest_zone = zone
+
+    # Check every containing zone, not just the first one.
+    restricted_inside = [
+        z for z in inside if "expired" in z.permit_status or "suspended" in z.permit_status
+    ]
+    if restricted_inside:
+        zone = restricted_inside[0]
+        return {
+            "status": PERMISSION_MANUAL,
+            "matched_zone_code": zone.zone_code,
+            "matched_zone_name": zone.name,
+            "permit_status": zone.permit_status,
+            "distance_to_nearest_zone_m": 0.0,
+            "overlap_assessment": (
+                f"Point falls inside boundary '{zone.name}' ({zone.zone_code}), whose status is "
+                f"'{zone.permit_status}'. Authorized permit-status verification is required."
+            ),
+            "disclaimer": settings.DISCLAIMER_TEXT,
+        }
+    if inside:
+        zone = inside[0]
+        return {
+            "status": PERMISSION_WITHIN,
+            "matched_zone_code": zone.zone_code,
+            "matched_zone_name": zone.name,
+            "permit_status": zone.permit_status,
+            "distance_to_nearest_zone_m": 0.0,
+            "overlap_assessment": (
+                f"Point falls within available boundary '{zone.name}' ({zone.zone_code}). "
+                "Authorized review is still required to verify depth, volume, and active permit compliance."
+            ),
+            "disclaimer": settings.DISCLAIMER_TEXT,
+        }
+    if overlapping:
+        zone, dist_m = min(overlapping, key=lambda item: item[1])
+        return {
+            "status": PERMISSION_MANUAL,
+            "matched_zone_code": zone.zone_code,
+            "matched_zone_name": zone.name,
+            "permit_status": zone.permit_status,
+            "distance_to_nearest_zone_m": dist_m,
+            "overlap_assessment": (
+                f"Change footprint overlaps buffer (~{dist_m} m) near boundary '{zone.name}' ({zone.zone_code}). "
+                "Georeferencing uncertainty or boundary spill requires manual verification."
+            ),
+            "disclaimer": settings.DISCLAIMER_TEXT,
+        }
 
     rounded_dist = round(nearest_dist_m, 1) if nearest_dist_m is not None else None
     return {

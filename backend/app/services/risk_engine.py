@@ -10,15 +10,18 @@ from app.services.permission_service import (
 )
 
 
-def classify_risk(score: float) -> str:
-    if score >= 78:
+DEFAULT_THRESHOLDS = {"medium_min": 35.0, "high_min": 58.0, "critical_min": 78.0}
+
+
+def classify_risk(score: float, thresholds: Optional[Dict[str, float]] = None) -> str:
+    t = thresholds or DEFAULT_THRESHOLDS
+    if score >= float(t["critical_min"]):
         return "critical"
-    if score >= 58:
+    if score >= float(t["high_min"]):
         return "high"
-    if score >= 35:
+    if score >= float(t["medium_min"]):
         return "medium"
     return "low"
-
 
 def compute_explainable_risk(
     change_area_m2: float,
@@ -29,6 +32,7 @@ def compute_explainable_risk(
     statistical_confidence: float,
     cloud_glint_pct: float = 0.0,
     weights: Optional[RiskWeights] = None,
+    thresholds: Optional[Dict[str, float]] = None,
 ) -> RiskAssessmentOut:
     """
     Transparent, configurable multi-factor heuristic risk scorer (0-100).
@@ -146,7 +150,7 @@ def compute_explainable_risk(
     ]
 
     total_score = round(min(100.0, sum(f.score for f in factors)), 1)
-    category = classify_risk(total_score)
+    category = classify_risk(total_score, thresholds)
 
     data_quality = round(max(25.0, min(96.0, statistical_confidence - cloud_glint_pct * 1.2)), 1)
     uncertainty: List[str] = [

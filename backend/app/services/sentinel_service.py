@@ -204,35 +204,44 @@ def _read_band_window(href: str, bbox: List[float], width: int, height: int):
             "Run: pip install -r backend/requirements.txt"
         ) from exc
 
-    with rasterio.open(href) as dataset:
-        if dataset.crs is None:
-            raise SentinelFetchError("The public Sentinel-2 scene has no coordinate system.")
-        left, bottom, right, top = transform_bounds("EPSG:4326", dataset.crs, *bbox)
-        window = from_bounds(left, bottom, right, top, transform=dataset.transform)
-        data = dataset.read(
-            1,
-            window=window,
-            out_shape=(height, width),
-            resampling=Resampling.bilinear,
-            boundless=True,
-            fill_value=0,
-        )
+    try:
+        with rasterio.open(href) as dataset:
+            if dataset.crs is None:
+                raise SentinelFetchError("The public Sentinel-2 scene has no coordinate system.")
+            left, bottom, right, top = transform_bounds("EPSG:4326", dataset.crs, *bbox)
+            window = from_bounds(left, bottom, right, top, transform=dataset.transform)
+            data = dataset.read(
+                1,
+                window=window,
+                out_shape=(height, width),
+                resampling=Resampling.bilinear,
+                boundless=True,
+                fill_value=0,
+            )
+    except SentinelFetchError:
+        raise
+    except Exception as exc:
+        raise SentinelFetchError(
+            f"Could not read a Sentinel-2 band from the public COG file: {type(exc).__name__}. "
+            "The network may be down or the file may be unavailable."
+        ) from exc
     return data.astype("float32")
 
 
-def _stretch_to_uint8(band):
-    """Percentile stretch (2%-98%) so the true-colour image stays readable."""
+def _stretch_rgb_to_uint8(red, green, blue):
+    """Joint percentile stretch (2%-98%) for RGB so colour balance is equal across bands."""
     import numpy as np
 
-    valid = band[band > 0]
+    stack = np.stack([red, green, blue], axis=-1)
+    valid = stack[stack > 0]
     if valid.size < 50:
-        return np.zeros(band.shape, dtype="uint8")
+        return np.zeros(stack.shape, dtype="uint8")
     low, high = np.percentile(valid, [2.0, 98.0])
     if high <= low:
         low, high = float(valid.min()), float(valid.max())
     if high <= low:
-        return np.zeros(band.shape, dtype="uint8")
-    scaled = (band - low) / (high - low) * 255.0
+        return np.zeros(stack.shape, dtype="uint8")
+    scaled = (stack - low) / (high - low) * 255.0
     return np.clip(scaled, 0, 255).astype("uint8")
 
 
@@ -270,9 +279,7 @@ def fetch_true_colour_public(
     green = _read_band_window(hrefs[1], bbox, width, height)
     blue = _read_band_window(hrefs[2], bbox, width, height)
 
-    rgb = np.stack(
-        [_stretch_to_uint8(red), _stretch_to_uint8(green), _stretch_to_uint8(blue)], axis=-1
-    )
+    rgb = _stretch_rgb_to_uint8(red, green, blue)
     if int(rgb.max()) == 0:
         raise SentinelFetchError(
             "The selected area has no usable reflectance in this scene. Move the stretch "

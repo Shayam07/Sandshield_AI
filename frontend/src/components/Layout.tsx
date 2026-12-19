@@ -195,7 +195,9 @@ export const Layout: React.FC<LayoutProps> = ({
                 {NAV_ITEMS.find((n) => n.id === activeNav)?.label}
               </h1>
               <p className="text-[11px] text-slate-600 hidden sm:block">
-                Tamil Nadu river surveillance · synthetic demonstration data
+                {demoMode
+                  ? 'Tamil Nadu river surveillance · synthetic demonstration data'
+                  : 'Tamil Nadu river surveillance · live monitoring'}
               </p>
             </div>
           </div>

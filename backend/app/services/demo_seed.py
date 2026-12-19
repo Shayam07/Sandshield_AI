@@ -114,28 +114,87 @@ def _generate_river_scene(
     return before_u8, after_u8
 
 
-def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
-    """Populate database with consistent, clearly labelled demonstration data."""
-    # Upgrade guard: earlier builds seeded other Indian states. In demo mode those
-    # rows are replaced automatically so the demonstration stays Tamil Nadu-only.
-    legacy_rows = db.query(RiverStretch).filter(RiverStretch.state != "Tamil Nadu").count()
-    missing_notification_rows = (
-        db.query(AlertRecipient).count() == 0 or db.query(AlertNotification).count() == 0
+def _delete_demo_data(db: Session) -> None:
+    """Delete only demo rows. Live observations, detections and zones are kept."""
+    demo_det_ids = [
+        row[0] for row in db.query(DetectionRecord.id).filter(DetectionRecord.is_demo.is_(True)).all()
+    ]
+    demo_alert_ids = [
+        row[0]
+        for row in db.query(AlertNotification.id).filter(AlertNotification.is_demo.is_(True)).all()
+    ]
+    if demo_det_ids:
+        alert_ids_for_demo = [
+            row[0]
+            for row in db.query(AlertNotification.id)
+            .filter(AlertNotification.detection_id.in_(demo_det_ids))
+            .all()
+        ]
+        demo_alert_ids = sorted(set(demo_alert_ids) | set(alert_ids_for_demo))
+    if demo_alert_ids:
+        db.query(NotificationDelivery).filter(
+            NotificationDelivery.alert_id.in_(demo_alert_ids)
+        ).delete(synchronize_session=False)
+    if demo_det_ids:
+        db.query(InspectionLog).filter(InspectionLog.detection_id.in_(demo_det_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(AlertNotification).filter(
+            AlertNotification.detection_id.in_(demo_det_ids)
+        ).delete(synchronize_session=False)
+    db.query(AlertNotification).filter(AlertNotification.is_demo.is_(True)).delete(
+        synchronize_session=False
     )
-    if not force and db.query(RiverStretch).count() > 0 and legacy_rows == 0 and not missing_notification_rows:
+    db.query(AlertRecipient).filter(AlertRecipient.is_demo.is_(True)).delete(
+        synchronize_session=False
+    )
+    db.query(DetectionRecord).filter(DetectionRecord.is_demo.is_(True)).delete(
+        synchronize_session=False
+    )
+    db.query(EnvironmentalMetric).filter(EnvironmentalMetric.is_demo.is_(True)).delete(
+        synchronize_session=False
+    )
+    db.query(SatelliteObservation).filter(SatelliteObservation.is_demo.is_(True)).delete(
+        synchronize_session=False
+    )
+    db.query(MiningZone).filter(MiningZone.is_demo.is_(True)).delete(synchronize_session=False)
+
+    # Remove demo stretches only when no live rows still point at them.
+    for stretch in db.query(RiverStretch).filter(RiverStretch.is_demo.is_(True)).all():
+        has_live = (
+            db.query(DetectionRecord)
+            .filter(DetectionRecord.river_stretch_id == stretch.id)
+            .count()
+            + db.query(SatelliteObservation)
+            .filter(SatelliteObservation.river_stretch_id == stretch.id)
+            .count()
+            + db.query(EnvironmentalMetric)
+            .filter(EnvironmentalMetric.river_stretch_id == stretch.id)
+            .count()
+        )
+        if has_live == 0:
+            db.delete(stretch)
+    # Old non-Tamil-Nadu demo stretches from earlier builds.
+    db.query(RiverStretch).filter(RiverStretch.state != "Tamil Nadu").delete(
+        synchronize_session=False
+    )
+    db.commit()
+
+
+def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
+    """Populate database with consistent, clearly labelled demonstration data.
+
+    Demo rows are replaced. Live rows created by real analysis are never deleted.
+    """
+    legacy_rows = db.query(RiverStretch).filter(RiverStretch.state != "Tamil Nadu").count()
+    demo_stretches = db.query(RiverStretch).filter(RiverStretch.is_demo.is_(True)).count()
+    demo_recipients = db.query(AlertRecipient).filter(AlertRecipient.is_demo.is_(True)).count()
+    demo_alerts = db.query(AlertNotification).filter(AlertNotification.is_demo.is_(True)).count()
+    missing_demo_rows = demo_stretches == 0 or demo_recipients == 0 or demo_alerts == 0
+    if not force and legacy_rows == 0 and not missing_demo_rows:
         return
 
-    if force or legacy_rows or missing_notification_rows:
-        db.query(NotificationDelivery).delete()
-        db.query(AlertNotification).delete()
-        db.query(AlertRecipient).delete()
-        db.query(InspectionLog).delete()
-        db.query(DetectionRecord).delete()
-        db.query(EnvironmentalMetric).delete()
-        db.query(SatelliteObservation).delete()
-        db.query(MiningZone).delete()
-        db.query(RiverStretch).delete()
-        db.commit()
+    _delete_demo_data(db)
 
     images_dir = storage_dir / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
@@ -368,23 +427,25 @@ def seed_demo_data(db: Session, storage_dir: Path, force: bool = False) -> None:
     detector = BaselineCVChangeDetector()
 
     for idx, spec in enumerate(stretches_spec, start=1):
-        rs = RiverStretch(
-            code=spec["code"],
-            name=spec["name"],
-            river_name=spec["river_name"],
-            district=spec["district"],
-            state=spec["state"],
-            length_km=spec["length_km"],
-            monitored_area_sq_km=spec["monitored_area_sq_km"],
-            center_lat=spec["center_lat"],
-            center_lng=spec["center_lng"],
-            geometry_geojson=json.dumps(spec["geometry_geojson"]),
-            boundary_geojson=json.dumps(spec["boundary_geojson"]),
-            description=spec["description"],
-            is_demo=True,
-        )
-        db.add(rs)
-        db.flush()
+        rs = db.query(RiverStretch).filter(RiverStretch.code == spec["code"]).first()
+        if rs is None:
+            rs = RiverStretch(
+                code=spec["code"],
+                name=spec["name"],
+                river_name=spec["river_name"],
+                district=spec["district"],
+                state=spec["state"],
+                length_km=spec["length_km"],
+                monitored_area_sq_km=spec["monitored_area_sq_km"],
+                center_lat=spec["center_lat"],
+                center_lng=spec["center_lng"],
+                geometry_geojson=json.dumps(spec["geometry_geojson"]),
+                boundary_geojson=json.dumps(spec["boundary_geojson"]),
+                description=spec["description"],
+                is_demo=True,
+            )
+            db.add(rs)
+            db.flush()
 
         # Generate and save synthetic satellite imagery
         before_arr, after_arr = _generate_river_scene(seed=100 + idx * 17, variant=spec["variant"])

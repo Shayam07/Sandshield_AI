@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -24,16 +24,39 @@ import type {
 } from '../types';
 import { isValidMapCoordinates, mapTargetFromRiverStretch } from '../utils/mapFocus';
 
+function pickObservationPair(list: SatelliteObservation[]): [number, number] | null {
+  if (list.length < 2) return null;
+  const sorted = [...list].sort(
+    (a, b) => a.acquisition_date.localeCompare(b.acquisition_date) || a.id - b.id
+  );
+  return [sorted[0].id, sorted[sorted.length - 1].id];
+}
+
 interface SatelliteAnalysisPageProps {
+  demoMode: boolean;
   onOpenDetectionReport: (det: DetectionRecord) => void;
   onViewOnMap: (target: MapFocusTarget) => void;
 }
 
 export const SatelliteAnalysisPage: React.FC<SatelliteAnalysisPageProps> = ({
+  demoMode,
   onOpenDetectionReport,
   onViewOnMap,
 }) => {
-  const [mode, setMode] = useState<'demo' | 'upload' | 'live'>('demo');
+  const [mode, setMode] = useState<'demo' | 'upload' | 'live'>(demoMode ? 'demo' : 'live');
+  const [newStretchName, setNewStretchName] = useState('');
+  const [newRiverName, setNewRiverName] = useState('');
+  const [newDistrict, setNewDistrict] = useState('');
+  const [newLat, setNewLat] = useState('11.341');
+  const [newLng, setNewLng] = useState('77.717');
+  const [newSizeKm, setNewSizeKm] = useState('6');
+  const [showAddStretch, setShowAddStretch] = useState(false);
+  const [creatingStretch, setCreatingStretch] = useState(false);
+  const [stretchNote, setStretchNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!demoMode) setMode((m) => (m === 'demo' ? 'live' : m));
+  }, [demoMode]);
   const [sentinelStatus, setSentinelStatus] = useState<SentinelStatus | null>(null);
   const [liveBeforeFrom, setLiveBeforeFrom] = useState('2026-01-01');
   const [liveBeforeTo, setLiveBeforeTo] = useState('2026-01-31');
@@ -53,6 +76,8 @@ export const SatelliteAnalysisPage: React.FC<SatelliteAnalysisPageProps> = ({
   const [afterFile, setAfterFile] = useState<File | null>(null);
   const [beforePreview, setBeforePreview] = useState<string>('');
   const [afterPreview, setAfterPreview] = useState<string>('');
+  const beforePreviewRef = useRef<string>('');
+  const afterPreviewRef = useRef<string>('');
 
   const [locationName, setLocationName] = useState('Custom River Verification Site');
   const [riverName, setRiverName] = useState('Kaveri River');
@@ -67,16 +92,23 @@ export const SatelliteAnalysisPage: React.FC<SatelliteAnalysisPageProps> = ({
   const [result, setResult] = useState<CompareAnalysisResponse | null>(null);
 
   useEffect(() => {
+    return () => {
+      if (beforePreviewRef.current) URL.revokeObjectURL(beforePreviewRef.current);
+      if (afterPreviewRef.current) URL.revokeObjectURL(afterPreviewRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     api.getSentinelStatus().then(setSentinelStatus).catch(() => setSentinelStatus(null));
     Promise.all([api.getRivers(), api.getObservations()]).then(([rv, obs]) => {
       setStretches(rv);
       setObservations(obs);
       if (rv.length > 0) {
         setSelectedStretchId(rv[0].id);
-        const stretchObs = obs.filter((o) => o.river_stretch_id === rv[0].id);
-        if (stretchObs.length >= 2) {
-          setBeforeObsId(stretchObs[0].id);
-          setAfterObsId(stretchObs[1].id);
+        const pair = pickObservationPair(obs.filter((o) => o.river_stretch_id === rv[0].id));
+        if (pair) {
+          setBeforeObsId(pair[0]);
+          setAfterObsId(pair[1]);
         }
       }
     });
@@ -113,10 +145,52 @@ export const SatelliteAnalysisPage: React.FC<SatelliteAnalysisPageProps> = ({
       setLatitude(String(stretch.center_lat));
       setLongitude(String(stretch.center_lng));
     }
-    const list = observations.filter((o) => o.river_stretch_id === id);
-    if (list.length >= 2) {
-      setBeforeObsId(list[0].id);
-      setAfterObsId(list[1].id);
+    const pair = pickObservationPair(observations.filter((o) => o.river_stretch_id === id));
+    if (pair) {
+      setBeforeObsId(pair[0]);
+      setAfterObsId(pair[1]);
+    }
+  };
+
+  const handleCreateStretch = async () => {
+    setError(null);
+    setStretchNote(null);
+    const name = newStretchName.trim();
+    const river = newRiverName.trim();
+    const district = newDistrict.trim();
+    const lat = Number(newLat);
+    const lng = Number(newLng);
+    if (!name || !river || !district) {
+      setError('Enter a stretch name, river name and district.');
+      return;
+    }
+    if (!isValidMapCoordinates(lat, lng)) {
+      setError('Enter valid latitude and longitude values.');
+      return;
+    }
+    setCreatingStretch(true);
+    try {
+      const created = await api.createRiver({
+        name,
+        river_name: river,
+        district,
+        center_lat: lat,
+        center_lng: lng,
+        size_km: Number(newSizeKm) || 6,
+      });
+      const rv = await api.getRivers();
+      setStretches(rv);
+      setSelectedStretchId(created.id);
+      setRiverName(created.river_name);
+      setLatitude(String(created.center_lat));
+      setLongitude(String(created.center_lng));
+      setNewStretchName('');
+      setShowAddStretch(false);
+      setStretchNote(`Added stretch ${created.code} (${created.river_name} — ${created.district}). Fetch a Sentinel-2 pair next.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add the river stretch.');
+    } finally {
+      setCreatingStretch(false);
     }
   };
 
@@ -158,9 +232,13 @@ export const SatelliteAnalysisPage: React.FC<SatelliteAnalysisPageProps> = ({
     if (!file) return;
     const url = URL.createObjectURL(file);
     if (kind === 'before') {
+      if (beforePreviewRef.current) URL.revokeObjectURL(beforePreviewRef.current);
+      beforePreviewRef.current = url;
       setBeforeFile(file);
       setBeforePreview(url);
     } else {
+      if (afterPreviewRef.current) URL.revokeObjectURL(afterPreviewRef.current);
+      afterPreviewRef.current = url;
       setAfterFile(file);
       setAfterPreview(url);
     }
@@ -228,16 +306,18 @@ export const SatelliteAnalysisPage: React.FC<SatelliteAnalysisPageProps> = ({
       {/* Mode Selector + Pipeline Notice */}
       <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setMode('demo')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
-              mode === 'demo'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <Satellite className="w-4 h-4" /> Preloaded Demo Observations
-          </button>
+          {demoMode && (
+            <button
+              onClick={() => setMode('demo')}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+                mode === 'demo'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <Satellite className="w-4 h-4" /> Preloaded Demo Observations
+            </button>
+          )}
           <button
             onClick={() => setMode('live')}
             className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
@@ -395,6 +475,92 @@ export const SatelliteAnalysisPage: React.FC<SatelliteAnalysisPageProps> = ({
                 )}
               </div>
 
+              {stretches.length === 0 && !showAddStretch && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <span>No river stretches exist yet. Add one to fetch live Sentinel-2 scenes.</span>
+                  <button
+                    onClick={() => setShowAddStretch(true)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                  >
+                    Add river stretch
+                  </button>
+                </div>
+              )}
+
+              {stretches.length > 0 && !showAddStretch && (
+                <button
+                  onClick={() => setShowAddStretch(true)}
+                  className="text-xs text-emerald-700 hover:text-emerald-800 font-medium"
+                >
+                  + Add another river stretch
+                </button>
+              )}
+
+              {showAddStretch && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-3">
+                  <div className="text-xs font-semibold text-slate-800">Add a live river stretch</div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <input
+                      value={newStretchName}
+                      onChange={(e) => setNewStretchName(e.target.value)}
+                      placeholder="Stretch name"
+                      className="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                    />
+                    <input
+                      value={newRiverName}
+                      onChange={(e) => setNewRiverName(e.target.value)}
+                      placeholder="River name"
+                      className="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                    />
+                    <input
+                      value={newDistrict}
+                      onChange={(e) => setNewDistrict(e.target.value)}
+                      placeholder="District"
+                      className="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                    />
+                    <input
+                      value={newLat}
+                      onChange={(e) => setNewLat(e.target.value)}
+                      placeholder="Latitude"
+                      className="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs font-mono text-slate-900"
+                    />
+                    <input
+                      value={newLng}
+                      onChange={(e) => setNewLng(e.target.value)}
+                      placeholder="Longitude"
+                      className="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs font-mono text-slate-900"
+                    />
+                    <input
+                      value={newSizeKm}
+                      onChange={(e) => setNewSizeKm(e.target.value)}
+                      placeholder="Width (km)"
+                      className="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs font-mono text-slate-900"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleCreateStretch}
+                      disabled={creatingStretch}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                    >
+                      {creatingStretch ? 'Saving...' : 'Save stretch'}
+                    </button>
+                    <button
+                      onClick={() => setShowAddStretch(false)}
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {stretchNote && (
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
+                  {stretchNote}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">River Stretch</label>
@@ -464,7 +630,7 @@ export const SatelliteAnalysisPage: React.FC<SatelliteAnalysisPageProps> = ({
 
               <button
                 onClick={handleFetchSentinelPair}
-                disabled={fetching || !sentinelStatus?.configured}
+                disabled={fetching || !sentinelStatus}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-semibold transition-colors disabled:opacity-40"
               >
                 <Globe2 className="w-4 h-4" />

@@ -4,12 +4,14 @@ import base64
 import hashlib
 import hmac
 import os
+import secrets
 import time
 from typing import Optional
 
 from app.core.config import settings
 
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30  # 30 days
+_FALLBACK_SECRET = secrets.token_hex(32)
 
 
 def hash_password(password: str) -> str:
@@ -30,8 +32,13 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(digest.hex(), digest_hex)
 
 
+def _secret() -> bytes:
+    configured = (settings.AUTH_SECRET or "").strip()
+    return (configured or _FALLBACK_SECRET).encode("utf-8")
+
+
 def _sign(value: str) -> str:
-    key = settings.AUTH_SECRET.encode("utf-8")
+    key = _secret()
     return hmac.new(key, value.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -46,7 +53,7 @@ def decode_token(token: str) -> Optional[int]:
         encoded, signature = token.split(".", 1)
         padding = "=" * (-len(encoded) % 4)
         raw = base64.urlsafe_b64decode(encoded + padding).decode("utf-8")
-    except (ValueError, Exception):
+    except Exception:
         return None
     if not hmac.compare_digest(_sign(raw), signature):
         return None

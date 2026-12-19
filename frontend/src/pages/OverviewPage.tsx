@@ -24,6 +24,7 @@ import type {
 import { mapTargetFromDetection } from '../utils/mapFocus';
 
 interface OverviewPageProps {
+  demoMode: boolean;
   onNavigate: (nav: NavSection) => void;
   onSelectDetectionForReport: (det: DetectionRecord) => void;
   onViewOnMap: (target: MapFocusTarget) => void;
@@ -37,6 +38,7 @@ const RISK_BAR_COLORS: Record<string, string> = {
 };
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
+  demoMode,
   onNavigate,
   onSelectDetectionForReport,
   onViewOnMap,
@@ -85,10 +87,33 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-900 flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="font-semibold">Demonstration scope: Tamil Nadu, India</span>
-        <span>All preloaded rivers, districts, detections and alerts are SYNTHETIC demo records — not verified incidents.</span>
-      </div>
+      {demoMode ? (
+        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-900 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="font-semibold">Demonstration scope: Tamil Nadu, India</span>
+          <span>All preloaded rivers, districts, detections and alerts are SYNTHETIC demo records — not verified incidents.</span>
+        </div>
+      ) : (
+        <div className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-3 text-xs text-slate-700 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="font-semibold">Live monitoring: Tamil Nadu, India</span>
+          <span>Only records fetched or added by operators are shown. Detections are alerts for investigation, not proof of illegal mining.</span>
+        </div>
+      )}
+
+      {!demoMode && !loading && stretches.length === 0 && (
+        <div className="rounded-xl bg-white border border-dashed border-slate-300 px-4 py-5 text-center space-y-3">
+          <div className="text-sm font-semibold text-slate-900">No river stretches yet</div>
+          <p className="text-xs text-slate-600 max-w-xl mx-auto">
+            Live mode starts with an empty database. Add a river stretch and fetch a real Sentinel-2 image pair to see
+            monitoring data here.
+          </p>
+          <button
+            onClick={() => onNavigate('analysis')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+          >
+            Add a stretch and fetch live imagery <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Filter Toolbar */}
       <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4 flex flex-wrap items-end gap-3">
@@ -99,7 +124,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             onChange={(e) => setRiver(e.target.value)}
             className="w-full rounded-lg bg-slate-50 border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
           >
-            <option value="">All Rivers (Demo)</option>
+            <option value="">{demoMode ? 'All Rivers (Demo)' : 'All Rivers'}</option>
             {overview?.available_rivers.map((r) => (
               <option key={r} value={r}>
                 {r}
@@ -187,7 +212,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="mt-2 text-2xl font-bold font-mono text-slate-900">
             {loading ? '—' : overview?.monitored_stretches_count ?? 0}
           </div>
-          <div className="mt-1 text-[11px] text-emerald-600">Demonstration corridors</div>
+          <div className="mt-1 text-[11px] text-emerald-600">
+            {demoMode ? 'Demonstration corridors' : 'Active monitoring corridors'}
+          </div>
         </div>
 
         <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4">
@@ -242,7 +269,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <div className="xl:col-span-2 rounded-xl bg-white border border-slate-200 shadow-sm p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">River Surveillance Map Preview (DEMO)</h2>
+              <h2 className="text-sm font-semibold text-slate-900">
+                {demoMode ? 'River Surveillance Map Preview (DEMO)' : 'River Surveillance Map Preview'}
+              </h2>
               <p className="text-xs text-slate-600">
                 Click any marker to inspect a flagged site or open the full interactive surveillance console.
               </p>
